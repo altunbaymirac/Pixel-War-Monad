@@ -5,7 +5,7 @@
  */
 import { createPublicClient, createWalletClient, defineChain, http, isAddress, parseEther, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { PIXELWAR_ABI } from "../src/game/abi.gen";
+import { PIXELWAR_ABI } from "../src/game/abi.gen.js";
 
 export interface ServerEnv {
   SPONSOR_PRIVATE_KEY?: string; // oyunculara gas gönderen cüzdan
