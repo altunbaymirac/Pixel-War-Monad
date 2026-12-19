@@ -1,0 +1,291 @@
+/**
+ * Monad motoru: tarayıcıda geçici (burner) cüzdan, her hamle gerçek bir işlem.
+ * Durum zincirden okunur: açılışta tek çağrıyla harita, sonra olay günlükleri.
+ */
+import {
+  createPublicClient, createWalletClient, defineChain, http, parseEventLogs,
+  type Account, type Chain, type PublicClient, type WalletClient,
+} from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { PIXELWAR_ABI } from "./abi.gen";
+import { CHAIN } from "./config";
+import { MSG, type Engine, type EngineStatus, type PaintResult } from "./engine";
+import { GameStore } from "./store";
+import { MAX_BATCH, canSpawn, simulate } from "./rules";
+
+const MIN_GAS = 10n ** 16n; // 0.01 MON altında gas iste
+const MAX_RANGE = 100n; // tek getLogs çağrısında en çok blok
+
+export class ChainEngine implements Engine {
+  kind = "chain" as const;
+  label: string;
+  store = new GameStore();
+  address: `0x${string}`;
+  team: number | null = null;
+  name = "";
+  private chain: Chain;
+  private account: Account;
+  private pub: PublicClient;
+  private wallet: WalletClient;
+  private from = 0n;
+  private pending = 0;
+  private error = "";
+  private balance = 0n;
+  private funding = 0;
+  private statusFns = new Set<() => void>();
+  private polling = false;
+  private projector = location.hash.startsWith("#/screen");
+
+  constructor() {
+    this.chain = defineChain({
+      id: CHAIN.chainId, name: CHAIN.chainId === 10143 ? "Monad Testnet" : "Lokal",
+      nativeCurrency: { name: "MON", symbol: "MON", decimals: 18 },
+      rpcUrls: { default: { http: [CHAIN.rpc] } },
+    });
+    this.label = CHAIN.chainId === 10143 ? "Monad Testnet" : `Lokal zincir (${CHAIN.chainId})`;
+    let key = localStorage.getItem("pw-burner") as `0x${string}` | null;
+    if (!key) { key = generatePrivateKey(); localStorage.setItem("pw-burner", key); }
+    this.account = privateKeyToAccount(key);
+    this.address = this.account.address;
+    const transport = http(CHAIN.rpc, { batch: true });
+    this.pub = createPublicClient({ chain: this.chain, transport }) as PublicClient;
+    this.wallet = createWalletClient({ chain: this.chain, transport, account: this.account });
+    this.name = localStorage.getItem("pw-name") ?? "";
+    const t = localStorage.getItem(`pw-team-${CHAIN.address}`);
+    this.team = t === null ? null : Number(t);
+  }
+
+  private read<T>(functionName: string, args: unknown[] = []): Promise<T> {
+    return this.pub.readContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName: functionName as never, args: args as never }) as Promise<T>;
+  }
+
+  async start() {
+    await this.loadAll();
+    const loop = async () => {
+      await this.poll();
+      setTimeout(loop, document.hidden ? 3000 : this.projector ? 500 : 1000);
+    };
+    setTimeout(loop, 500);
+    setInterval(() => this.store.settleEvents(), 1000);
+    if (!this.projector) {
+      setInterval(() => void this.checkGas(), 5000);
+      void this.checkGas();
+    }
+  }
+
+  /** Tur, harita, benim durumum: hepsi tek seferde */
+  private async loadAll() {
+    const head = await this.pub.getBlockNumber();
+    const [round, end, snap] = await Promise.all([
+      this.read<number>("round"), this.read<bigint>("roundEnd"), this.read<`0x${string}`>("snapshot", []),
+    ]);
+    this.store.reset(Number(round), end ? Number(end) * 1000 : 0);
+    const bytes = Uint8Array.from(snap.slice(2).match(/../g)!.map((h) => parseInt(h, 16)));
+    this.store.load(bytes, Number(head) * 1e5 + 99_999);
+    this.store.block = Number(head);
+    // son ~2000 bloktaki doğmalar ve adlar (işaretler ve isimler için)
+    const back = head > 2000n ? head - 2000n : 0n;
+    await this.scan(back, head, true);
+    this.from = head + 1n;
+    if (!this.projector) await this.loadMe(Number(round));
+    if (this.name) this.store.setName(this.address, this.name);
+  }
+
+  private async loadMe(round: number) {
+    const p = await this.read<readonly [number, number, number, number, bigint]>("players", [this.address]);
+    const [pr, team1, spawn1] = p;
+    if (pr === round && team1 > 0) {
+      this.store.lockedTeam = team1 - 1;
+      this.team = team1 - 1;
+      localStorage.setItem(`pw-team-${CHAIN.address}`, String(this.team));
+      if (spawn1 > 0 && !this.store.spawnOf(this.address)) this.store.addSpawn({ player: this.address, team: team1 - 1, center: spawn1 - 1 });
+    }
+    await this.syncInk();
+    const n = await this.read<string>("nameOf", [this.address]);
+    if (n && !this.name) { this.name = n; localStorage.setItem("pw-name", n); }
+  }
+
+  private async syncInk() {
+    const [ink] = await this.read<readonly [bigint, bigint, bigint]>("inkOf", [this.address]);
+    this.store.myInk = { ink: Number(ink), at: Date.now() };
+  }
+
+  status(): EngineStatus { return { pending: this.pending, error: this.error, needsGas: !this.projector && this.balance < MIN_GAS }; }
+  onStatus(fn: () => void) { this.statusFns.add(fn); return () => { this.statusFns.delete(fn); }; }
+  private emitStatus() { for (const f of this.statusFns) f(); }
+
+  async join(team: number) {
+    if (this.store.lockedTeam !== null && this.store.lockedTeam !== team) throw new Error(MSG.locked);
+    this.team = team;
+    localStorage.setItem(`pw-team-${CHAIN.address}`, String(team));
+    void this.checkGas();
+  }
+
+  setName(name: string) {
+    this.name = name;
+    localStorage.setItem("pw-name", name);
+    this.store.setName(this.address, name);
+    // zincire yazılmasını gas gelince dene
+    void this.pushName();
+  }
+  private namePushed = "";
+  private async pushName() {
+    if (!this.name || this.namePushed === this.name || this.balance < MIN_GAS) return;
+    this.namePushed = this.name;
+    try {
+      await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName: "setName", args: [this.name.slice(0, 24)], gas: 120_000n, chain: this.chain, account: this.account });
+    } catch { this.namePushed = ""; }
+  }
+
+  private async checkGas() {
+    try {
+      this.balance = await this.pub.getBalance({ address: this.address });
+      if (this.balance < MIN_GAS && this.team !== null && Date.now() - this.funding > 20_000) {
+        this.funding = Date.now();
+        const r = await fetch("/api/fund", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: this.address }) });
+        if (!r.ok) this.error = ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Gas dağıtıcı: ${r.status}`;
+        else this.error = "";
+      }
+      if (this.balance >= MIN_GAS) void this.pushName();
+    } catch (e) {
+      this.error = "RPC: " + (e as Error).message.slice(0, 60);
+    }
+    this.emitStatus();
+  }
+
+  /** Gönder, onayı bekle, bizim olayımızı hemen uygula */
+  private async send(functionName: "paint" | "spawn", args: unknown[], gas: bigint) {
+    if (this.balance < MIN_GAS) { void this.checkGas(); throw new Error("Gas bekleniyor ⛽"); }
+    this.pending++; this.emitStatus();
+    try {
+      const hash = await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName, args: args as never, gas, chain: this.chain, account: this.account });
+      const rc = await this.pub.waitForTransactionReceipt({ hash, pollingInterval: 200 });
+      // Monad gas limitinden ücretlendirir
+      this.balance -= gas * (rc.effectiveGasPrice ?? 0n);
+      if (rc.status !== "success") throw new Error("İşlem reddedildi");
+      return this.applyLogs(rc.logs, rc.blockNumber);
+    } catch (e) {
+      const m = (e as { shortMessage?: string }).shortMessage ?? (e as Error).message;
+      if (/insufficient|funds/i.test(m)) { this.balance = 0n; void this.checkGas(); throw new Error("Gas bitti, yenisi geliyor ⛽"); }
+      if (/WrongTeam/.test(m)) throw new Error(MSG.locked);
+      if (/AlreadySpawned/.test(m)) throw new Error(MSG.spawned);
+      if (/Occupied/.test(m)) throw new Error("Burası az önce doldu, başka yer seç");
+      if (/RoundOver/.test(m)) throw new Error(MSG.over);
+      throw new Error(m.slice(0, 80));
+    } finally {
+      this.pending--; this.emitStatus();
+    }
+  }
+
+  async spawn(center: number): Promise<PaintResult> {
+    if (this.team === null) throw new Error(MSG.noTeam);
+    if (this.store.spawnOf(this.address)) throw new Error(MSG.spawned);
+    if (!canSpawn(this.store.cells, center)) throw new Error(MSG.badSpawn);
+    const r = await this.send("spawn", [this.team, center], 600_000n);
+    return { cells: r.cells, captures: 0 };
+  }
+
+  async paint(list: number[]): Promise<PaintResult> {
+    const team = this.team;
+    if (team === null) throw new Error(MSG.noTeam);
+    if (this.store.lockedTeam !== null && this.store.lockedTeam !== team) throw new Error(MSG.locked);
+    const e = this.store.round.endsAt;
+    if (e && Date.now() > e) throw new Error(MSG.over);
+    const ink = Math.floor(this.store.inkNow(team).ink);
+    const plan = simulate(this.store.cells, team + 1, list.slice(0, MAX_BATCH), ink);
+    if (!plan.got.length) throw new Error(ink < 1 ? MSG.noInk : MSG.notAdjacent);
+    this.store.spendInk(team, ink - plan.ink);
+    for (const c of plan.got) this.store.pending.set(c, team + 1);
+    this.store.emit();
+    try {
+      // sıkı gas limiti: Monad limitten ücretlendirir
+      return await this.send("paint", [team, plan.got], 120_000n + 30_000n * BigInt(plan.got.length));
+    } finally {
+      for (const c of plan.got) this.store.pending.delete(c);
+      void this.syncInk();
+      this.store.emit();
+    }
+  }
+
+  async ping(cell: number, kind: number) {
+    if (this.balance < MIN_GAS) return;
+    await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName: "ping", args: [cell, kind], gas: 80_000n, chain: this.chain, account: this.account }).catch(() => {});
+  }
+
+  async newRound(seconds: number, token?: string) {
+    const r = await fetch("/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ duration: seconds, token }) });
+    if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Tur başlatılamadı (${r.status})`);
+  }
+
+  // ------------------------------------------------------------ olaylar
+
+  private seen = new Set<string>();
+
+  private applyLogs(logs: Parameters<typeof parseEventLogs>[0]["logs"], block: bigint | null, history = false) {
+    let cells = 0, captures = 0;
+    const parsed = parseEventLogs({ abi: PIXELWAR_ABI, logs });
+    for (const l of parsed) {
+      const key = `${l.transactionHash}:${l.logIndex}`;
+      if (this.seen.has(key)) continue;
+      this.seen.add(key);
+      const args = l.args as Record<string, unknown>;
+      const order = Number(l.blockNumber ?? block ?? 0n) * 1e5 + (l.logIndex ?? 0);
+      switch (l.eventName) {
+        case "RoundStarted": {
+          const id = Number(args.round);
+          if (!history && id > this.store.round.id) void this.loadAll();
+          break;
+        }
+        case "Painted": {
+          if (history || Number(args.round) !== this.store.round.id) break;
+          const player = args.player as string;
+          const list = (args.cells as readonly number[]).map(Number);
+          const mine = player.toLowerCase() === this.address.toLowerCase();
+          const caps = this.store.apply({ player, team: Number(args.team), cells: list, order, mine });
+          if (mine) { cells += list.length; captures += caps; }
+          break;
+        }
+        case "Spawned":
+          if (Number(args.round) === this.store.round.id) this.store.addSpawn({ player: args.player as string, team: Number(args.team), center: Number(args.center) });
+          break;
+        case "Named":
+          this.store.names.set((args.player as string).toLowerCase(), args.name as string);
+          break;
+        case "Pinged":
+          if (!history) this.store.addPing({ id: key, player: args.player as string, team: Number(args.team), cell: Number(args.cell), kind: Number(args.kind), at: Date.now() });
+          break;
+      }
+    }
+    if (this.seen.size > 20_000) this.seen.clear();
+    return { cells, captures };
+  }
+
+  private async scan(from: bigint, to: bigint, history = false) {
+    for (let a = from; a <= to; a += MAX_RANGE) {
+      const b = a + MAX_RANGE - 1n < to ? a + MAX_RANGE - 1n : to;
+      const logs = await this.pub.getLogs({ address: CHAIN.address!, fromBlock: a, toBlock: b });
+      this.applyLogs(logs, null, history);
+    }
+    this.store.emit();
+  }
+
+  private async poll() {
+    if (this.polling) return;
+    this.polling = true;
+    try {
+      const head = await this.pub.getBlockNumber({ cacheTime: 0 });
+      this.store.block = Number(head);
+      if (head >= this.from) {
+        const to = head - this.from > MAX_RANGE ? this.from + MAX_RANGE : head;
+        await this.scan(this.from, to);
+        this.from = to + 1n;
+      }
+      if (this.error.startsWith("RPC")) { this.error = ""; this.emitStatus(); }
+    } catch (e) {
+      this.error = "RPC: " + ((e as { shortMessage?: string }).shortMessage ?? (e as Error).message).slice(0, 60);
+      this.emitStatus();
+    } finally {
+      this.polling = false;
+    }
+  }
+}

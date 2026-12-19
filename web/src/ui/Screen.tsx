@@ -1,0 +1,83 @@
+import { useEffect, useRef, useState } from "react";
+import { MapView } from "./MapView";
+import { EventBox, Feed, JoinQR, Leaderboard, Logo, NetBadge, Stats, Timer, Winner } from "./parts";
+import { useEngine, useNow, useStore } from "./hooks";
+import { setSound, sfx, soundOn, unlockAudio } from "./sound";
+
+/** Salondaki büyük ekran: harita, skor, canlı işlemler, QR */
+export function Screen() {
+  const store = useStore();
+  const now = useNow(500);
+  const [closed, setClosed] = useState(0);
+  const [panel, setPanel] = useState(false);
+  const [sound, setS] = useState(soundOn());
+  const lastEv = useRef(-1);
+  const ev = store.activeEvent(now);
+
+  // yeni hedef duyurusunda gong, son saniyelerde tik
+  useEffect(() => {
+    if (ev && ev.id !== lastEv.current) { lastEv.current = ev.id; sfx.gong(); }
+  }, [ev]);
+  useEffect(() => {
+    const end = store.round.endsAt;
+    if (end && now >= end && now - end < 600) sfx.fanfare();
+  }, [now, store.round.endsAt]);
+
+  return (
+    <div className="screen" onPointerDown={unlockAudio}>
+      <aside className="side">
+        <Logo />
+        <Timer />
+        <h3>SKOR</h3>
+        <Leaderboard />
+        <div className="rules">
+          <div><b>Dokun ⚔️</b> askerin sınırdan hedefe ilerler</div>
+          <div><b>Asker 🪖</b> boş piksel 1, rakip 2 · toprak büyüdükçe artar</div>
+          <div><b>Hedef 🚩</b> 30 sn sonunda tutan takım +120 / +150</div>
+          <div><b>Puan</b> piksel 1 · ilçe hakimiyeti +40 · simgeler</div>
+        </div>
+      </aside>
+      <main className="screen-map">
+        <MapView store={store} labels />
+        <div className="screen-top"><EventBox big /></div>
+        <div className="screen-net"><NetBadge /></div>
+      </main>
+      <aside className="side">
+        <Stats />
+        <h3>CANLI İŞLEMLER</h3>
+        <Feed limit={14} />
+        <JoinQR />
+        <div className="host-btns">
+          <button className="icon" onClick={() => { const v = !sound; setSound(v); setS(v); if (v) { unlockAudio(); sfx.gong(); } }}>{sound ? "🔊" : "🔇"}</button>
+          <button className="icon" onClick={() => setPanel((p) => !p)}>⚙︎</button>
+        </div>
+        {panel && <HostPanel onRound={() => setClosed(0)} />}
+      </aside>
+      {closed !== store.round.id && <Winner onClose={() => setClosed(store.round.id)} />}
+    </div>
+  );
+}
+
+function HostPanel({ onRound }: { onRound: () => void }) {
+  const engine = useEngine();
+  const [token, setToken] = useState(() => sessionStorage.getItem("pw-admin") ?? "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const start = async (sec: number) => {
+    setBusy(true); setMsg("");
+    sessionStorage.setItem("pw-admin", token);
+    try { await engine.newRound(sec, token); onRound(); setMsg("Yeni tur başladı"); } catch (e) { setMsg((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <div className="host">
+      <b>Sunucu paneli</b>
+      {engine.kind === "chain" && <input type="password" placeholder="Yönetici parolası" value={token} onChange={(e) => setToken(e.target.value)} />}
+      <div className="host-row">
+        {[60, 180, 300].map((s) => <button key={s} disabled={busy} onClick={() => start(s)}>{s / 60} dk</button>)}
+        <button disabled={busy} onClick={() => start(0)}>∞</button>
+      </div>
+      {msg && <small>{msg}</small>}
+    </div>
+  );
+}

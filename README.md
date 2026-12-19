@@ -1,1 +1,59 @@
-# Pixel-War-Monad
+# 🟪 Kayseri Pixel War
+
+**Monad Blitz Kayseri · 19 Aralık 2026**
+
+Kayseri'nin 16 ilçesi 128×128 piksellik bir haritada. Dört takım (🥩 Pastırma, 🥟 Mantı, 🏔️ Erciyes, 🫓 Yağlama) toprak için savaşır. Her hamle Monad'da gerçek bir işlemdir; salondaki büyük ekran zinciri canlı okuyup herkesi aynı haritada tutar.
+
+> Bu depo etkinlik günü sıfırdan yazıldı. Ekip fikri ve oynanışı daha önce bir prototiple denemişti; bu koddan hiçbir dosya kopyalanmadı. Harita verisi OpenStreetMap'ten gelir (ODbL).
+
+## Nasıl oynanır
+1. QR'ı tara, takımını seç. Takma ad otomatik gelir, istersen değiştir.
+2. **Doğ:** haritada boş bir yere dokun, orada 13 piksellik bir toprağın olur.
+3. **🌍 Yayıl:** etrafındaki boş yerleri al. Sadece kendi toprağına bitişik yerleri alabilirsin.
+4. **⚔️ Saldır:** sınırındaki rakip renge dokun. Askerlerin sınırdan hedefe doğru adım adım ilerler; her adım ayrı bir işlemdir.
+5. **🚩 Hedefler:** her 45 saniyede bir ilçe ya da simge nokta hedef olur; 30 saniye sonunda onu tutan takım bonus alır.
+
+İlk açılışta oyun bunları üç adımlık bir rehberle kendisi gösterir.
+
+## Kurallar (kontrat ve istemcide birebir aynı)
+| Kural | Değer |
+|---|---|
+| Harita | 128×128, sadece Kayseri sınırı içi oynanabilir (kontratta 64 × uint256 bit maskesi) |
+| Üsler | Her takımın 5×5 ele geçirilemez üssü |
+| Komşuluk | Sadece kendi toprağına 4 yönden bitişik hücre alınır |
+| Asker | 40 ile başlar, saniyede 4 dolar. Boş hücre 1, rakip hücre 2 asker |
+| Toprak ekonomisi | Her 50 hücre depoya +1 (en çok +80), her 500 hücre dolum hızına +1 (en çok +4) |
+| Doğma | Turda bir kez, boş bir merkeze 13 hücrelik elmas (bedava) |
+| Takım kilidi | Bir turda takım değiştirilemez |
+| Puan | Hücre 1, ilçe hakimiyeti +40 (ilçenin ≥%25'i ve tek başına en çok), simge noktalar +20..+50, hedef bonusları |
+
+## Klasörler
+- `scripts/build-map.mjs`: OSM ilçe poligonlarını ızgaraya döker; `web/src/game/map.gen.ts` ve `contracts/map.json` üretir.
+- `contracts/`: `PixelWar.sol` ve testleri (Hardhat 2 + viem).
+- `web/src/game/`: kurallar, oyun durumu, simülasyon ve zincir motorları, ilerleyen saldırılar.
+- `web/src/ui/`: giriş, oyuncu ekranı (rehberli), projeksiyon ekranı, harita tuvali.
+- `web/server/` ve `web/api/`: gas dağıtıcı ve tur başlatma (özel anahtarlar sadece sunucuda).
+
+## Çalıştırma
+```bash
+# harita (veri değişirse)
+node scripts/build-map.mjs
+
+# kontrat testleri
+cd contracts && npm i && npx hardhat test
+
+# lokal zincirle tam deneme
+npx hardhat node                       # ayrı terminalde
+npm run deploy:local                   # web/.env.local dosyasını yazar
+cd ../web && npm i && npm run dev
+
+# zincirsiz (simülasyon, botlarla)
+cd web && npm run dev                  # kontrat adresi yoksa ya da ?mode=sim ile
+```
+
+### Monad testnet
+1. `contracts/.env`: `DEPLOYER_PRIVATE_KEY=0x...` (test MON'lu cüzdan), sonra `npm run deploy:monad`.
+2. Vercel ortam değişkenleri: `VITE_PIXELWAR_ADDRESS`, `VITE_RPC_URL`, `VITE_CHAIN_ID=10143`, `SPONSOR_PRIVATE_KEY` (VITE_ öneki **yok**), `ADMIN_TOKEN`, `FUND_AMOUNT`.
+3. Projeksiyon: `/#/screen`, sağ alttaki ⚙︎ ile tur başlatılır.
+
+Monad gas'ı limitten ücretlendirdiği için istemci her işleme sıkı bir limit koyar (boyama: 120k + 30k × hücre).
