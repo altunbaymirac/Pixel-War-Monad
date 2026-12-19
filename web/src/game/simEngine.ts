@@ -122,6 +122,7 @@ export class SimEngine implements Engine {
   }
 
   async deployAgent() { throw new Error("Ajanlar sadece Monad modunda çalışır"); }
+  async createAgent() { throw new Error("Ajanlar sadece Monad modunda çalışır"); }
   async tickAgents() {}
 
   async finalize(winner: number) {

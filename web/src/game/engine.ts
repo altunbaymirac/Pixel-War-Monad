@@ -27,6 +27,8 @@ export interface Engine {
   finalize(winner: number, token?: string): Promise<void>;
   /** strateji kontratını takıma ajan olarak bağla */
   deployAgent(strategy: string, team: number, name: string): Promise<void>;
+  /** kodsuz ajan: ağırlıklarla strateji kontratını deploy et ve takıma bağla. w = [boş, rakip, kendi, ileri] */
+  createAgent(w: [number, number, number, number], team: number, name: string, onStep?: (s: string) => void): Promise<void>;
   /** ajanları bir adım yürüt (projeksiyon çağırır) */
   tickAgents(token?: string): Promise<void>;
   status(): EngineStatus;

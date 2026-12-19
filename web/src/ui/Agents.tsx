@@ -29,50 +29,81 @@ contract Akinci is IAgentStrategy {
   }
 }`;
 
-/** Ajan savaşı: kendi strateji kontratını yaz, takımına ajan olarak bağla */
+const PRESETS: { key: string; icon: string; name: string; desc: string; w: [number, number, number, number] }[] = [
+  { key: "akinci", icon: "⚔️", name: "Akıncı", desc: "Rakip gördüğü an saldırır", w: [1, 3, 0, 1] },
+  { key: "ciftci", icon: "🌾", name: "Çiftçi", desc: "Boş toprak toplar, kavgadan kaçar", w: [3, 0, 1, 2] },
+  { key: "kartal", icon: "🦅", name: "Kartal", desc: "Dümdüz uzaklara uçar", w: [2, 1, 0, 3] },
+  { key: "kusatmaci", icon: "🛡️", name: "Kuşatmacı", desc: "Sınırı yalayarak yayılır", w: [2, 2, 0, 1] },
+];
+
+/** Ajan savaşı: karakter seç, tek dokunuşla sahaya sür (ya da kendi kodunu yaz) */
 export function Agents() {
   const store = useStore();
   const engine = useEngine();
-  const [addr, setAddr] = useState("");
-  const [team, setTeam] = useState(engine.team ?? 0);
-  const [name, setName] = useState("🤖 ");
+  const [preset, setPreset] = useState(PRESETS[0]);
+  const [w, setW] = useState<[number, number, number, number]>(PRESETS[0].w);
+  const [team, setTeam] = useState(engine.team ?? store.lockedTeam ?? 0);
+  const [name, setName] = useState(`🤖 ${PRESETS[0].name}`);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  const submit = async () => {
+  const [addr, setAddr] = useState("");
+  const locked = store.lockedTeam;
+  const pick = (p: (typeof PRESETS)[number]) => { setPreset(p); setW(p.w); setName(`🤖 ${p.name}`); };
+  const slide = (i: number, v: number) => setW((old) => { const n = [...old] as [number, number, number, number]; n[i] = v; return n; });
+  const run = async (fn: () => Promise<void>) => {
     setBusy(true); setMsg("");
-    try { await engine.deployAgent(addr.trim(), team, name.trim()); setMsg("Ajanın sahada! Bir sonraki adımda yürümeye başlar."); setAddr(""); }
+    try { await fn(); setMsg("✅ Ajanın sahada! Tur sürerken projeksiyonda yürümeye başlar."); setAddr(""); }
     catch (e) { setMsg((e as Error).message); }
     setBusy(false);
   };
+  const full = store.agents.length >= 12;
   return (
     <div className="howto agents-page">
       <Logo />
       <h2>🤖 Ajan savaşı</h2>
-      <p>İnsanlar telefondan oynarken <b>zincirdeki ajanlar</b> da aynı haritada savaşır. Ajan, senin yazdığın küçük bir Solidity kontratıdır: her adımda başının dört komşusuna bakar ve bir yön seçer. PixelWar onu zincirde çağırır ve hamleyi insanlarla aynı kurallarla uygular: bitişiklik, asker, rakip hücre 2 asker.</p>
-      <ol>
-        <li>Aşağıdaki arayüzü uygulayan bir kontrat yaz (Remix yeter).</li>
-        <li>Monad testnet'e deploy et.</li>
-        <li>Adresini buraya yapıştır, takımını seç: ajanın üssünden yola çıkar.</li>
-      </ol>
-      <pre className="code">{SAMPLE}</pre>
+      <p>Telefonundan bir <b>ajan</b> kur: takımın için kendi başına savaşan küçük bir kontrat. Karakterini seç, tek dokunuşla zincire yüklenir; tur boyunca üssünden yola çıkıp insanlarla aynı kurallarla toprak alır.</p>
 
-      <h3>Ajanını sahaya sür</h3>
       {engine.kind === "sim" ? <p className="muted">Ajanlar sadece Monad modunda çalışır.</p> : (
         <div className="agent-form">
-          <input placeholder="Strateji kontratı adresi 0x…" value={addr} onChange={(e) => setAddr(e.target.value)} />
-          <input placeholder="Ajan adı" maxLength={24} value={name} onChange={(e) => setName(e.target.value)} />
-          <div className="agent-teams">
-            {TEAMS.map((t) => (
-              <button key={t.id} className={team === t.id ? "on" : ""} style={{ "--c": t.color } as React.CSSProperties} onClick={() => setTeam(t.id)}>{t.emoji} {t.name}</button>
+          <div className="presets">
+            {PRESETS.map((p) => (
+              <button key={p.key} className={preset.key === p.key ? "on" : ""} onClick={() => pick(p)}>
+                <span className="pi">{p.icon}</span><b>{p.name}</b><small>{p.desc}</small>
+              </button>
             ))}
           </div>
-          <button className="primary" disabled={busy || !addr} onClick={submit}>{busy ? "Kaydediliyor…" : "Ajanı kaydet"}</button>
-          {msg && <small>{msg}</small>}
+          <div className="sliders">
+            {([["🌍 Boş toprak", 0], ["⚔️ Saldırı", 1], ["➡️ İleri gitme", 3]] as const).map(([label, i]) => (
+              <label key={i}><span>{label}</span><input type="range" min={0} max={3} value={w[i]} onChange={(e) => slide(i, Number(e.target.value))} /><b>{w[i]}</b></label>
+            ))}
+          </div>
+          <div className="agent-teams">
+            {TEAMS.map((t) => (
+              <button key={t.id} disabled={locked !== null && locked !== t.id} className={team === t.id ? "on" : ""} style={{ "--c": t.color } as React.CSSProperties} onClick={() => setTeam(t.id)}>{t.emoji} {t.name}</button>
+            ))}
+          </div>
+          <input placeholder="Ajan adı" maxLength={20} value={name} onChange={(e) => setName(e.target.value)} />
+          <button className="primary big" disabled={busy || full} onClick={() => run(() => engine.createAgent(w, team, name.trim() || `🤖 ${preset.name}`, setMsg))}>
+            {full ? "Sahada yer yok (12/12)" : busy ? "Kuruluyor…" : "🤖 Ajanımı sahaya sür"}
+          </button>
+          {msg && <small className="agent-msg">{msg}</small>}
         </div>
       )}
 
       <h3>Sahadaki ajanlar ({store.agents.length}/12)</h3>
       <AgentList />
+
+      <details className="advanced">
+        <summary>👩‍💻 Kendi stratejini kodla (ileri seviye)</summary>
+        <p>Bu arayüzü uygulayan bir kontrat yaz, Monad testnet'e deploy et (Remix yeter), adresini aşağıya yapıştır.</p>
+        <pre className="code">{SAMPLE}</pre>
+        {engine.kind !== "sim" && (
+          <div className="agent-form">
+            <input placeholder="Strateji kontratı adresi 0x…" value={addr} onChange={(e) => setAddr(e.target.value)} />
+            <button className="primary" disabled={busy || !addr || full} onClick={() => run(() => engine.deployAgent(addr.trim(), team, name.trim()))}>Kontratımı ajan yap</button>
+          </div>
+        )}
+      </details>
       <p className="muted">Kontrat: <a href={`${CHAIN.explorer}/address/${CHAIN.address}`} target="_blank" rel="noreferrer">{CHAIN.address?.slice(0, 10)}…</a> · <a href="#/">← Oyuna dön</a></p>
     </div>
   );

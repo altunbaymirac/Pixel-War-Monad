@@ -7,7 +7,7 @@ import {
   type Account, type Chain, type PublicClient, type WalletClient,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { PIXELWAR_ABI } from "./abi.gen";
+import { GREEDY_ABI, GREEDY_BYTECODE, PIXELWAR_ABI } from "./abi.gen";
 import { CHAIN, RPCS } from "./config";
 import { MSG, type Engine, type EngineStatus, type PaintResult } from "./engine";
 import { GameStore } from "./store";
@@ -15,6 +15,14 @@ import { MAX_BATCH, canSpawn, simulate } from "./rules";
 
 const MIN_GAS = 8n * 10n ** 16n; // 0.08 MON: en büyük tek işlem (Monad gas limitini ücretlendirir)
 const MAX_RANGE = 100n; // tek getLogs çağrısında en çok blok
+
+/** UTF-8 bayt sınırına göre kırp (kontrat adı en çok 24 bayt) */
+function clipBytes(s: string, max: number) {
+  const enc = new TextEncoder();
+  let out = "";
+  for (const ch of s) { if (enc.encode(out + ch).length > max) break; out += ch; }
+  return out;
+}
 
 export class ChainEngine implements Engine {
   kind = "chain" as const;
@@ -244,11 +252,27 @@ export class ChainEngine implements Engine {
   async deployAgent(strategy: string, team: number, name: string) {
     if (!/^0x[0-9a-fA-F]{40}$/.test(strategy)) throw new Error("Geçersiz kontrat adresi");
     if (this.balance < MIN_GAS) { void this.checkGas(); throw new Error("Gas bekleniyor ⛽ (önce bir takıma katıl)"); }
-    const hash = await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName: "deployAgent", args: [strategy as `0x${string}`, team, name.slice(0, 24)], gas: 260_000n, chain: this.chain, account: this.account });
+    const hash = await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName: "deployAgent", args: [strategy as `0x${string}`, team, clipBytes(name, 24)], gas: 200_000n, chain: this.chain, account: this.account });
     const rc = await this.pub.waitForTransactionReceipt({ hash, pollingInterval: 200 });
     if (rc.status !== "success") throw new Error("Ajan kaydedilemedi (strateji kontratı mı? en çok 12 ajan)");
     this.applyLogs(rc.logs, rc.blockNumber);
     this.store.emit();
+  }
+
+  async createAgent(w: [number, number, number, number], team: number, name: string, onStep?: (s: string) => void) {
+    if (this.store.agents.length >= 12) throw new Error("Sahada yer yok (en çok 12 ajan)");
+    if (this.team === null) await this.join(team);
+    if (this.balance < MIN_GAS) {
+      onStep?.("Gas geliyor ⛽");
+      for (let i = 0; i < 8 && this.balance < MIN_GAS; i++) { this.funding = 0; await this.checkGas(); if (this.balance < MIN_GAS) await new Promise((r) => setTimeout(r, 2500)); }
+      if (this.balance < MIN_GAS) throw new Error("Gas gelmedi, biraz sonra tekrar dene");
+    }
+    onStep?.("1/2 Strateji kontratın zincire yükleniyor…");
+    const hash = await this.wallet.deployContract({ abi: GREEDY_ABI, bytecode: GREEDY_BYTECODE, args: w, gas: 330_000n, chain: this.chain, account: this.account });
+    const rc = await this.pub.waitForTransactionReceipt({ hash, pollingInterval: 200 });
+    if (rc.status !== "success" || !rc.contractAddress) throw new Error("Strateji kontratı yüklenemedi");
+    onStep?.("2/2 Takımına bağlanıyor…");
+    await this.deployAgent(rc.contractAddress, team, name);
   }
 
   async tickAgents(token?: string) {
