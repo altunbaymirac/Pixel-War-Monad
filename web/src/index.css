@@ -231,3 +231,5 @@ a { color: var(--monad2); }
 .agent-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .agent-teams button { padding: 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); background: transparent; color: #fff; font-weight: 700; }
 .agent-teams button.on { background: color-mix(in srgb, var(--c) 30%, transparent); border-color: var(--c); }
+.agents-page { padding: 22px 18px 40px; max-width: 760px; margin: 0 auto; box-sizing: border-box; }
+.agents-page pre.code { max-width: 100%; box-sizing: border-box; }
