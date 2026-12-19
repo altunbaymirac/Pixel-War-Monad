@@ -110,6 +110,6 @@ export async function tickAgents(body: unknown, env: ServerEnv): Promise<Reply> 
   if (!end || now >= end - 1n) return { status: 200, body: { ok: true, skipped: "süreli tur yok" } };
   // Monad gas limitini ücretlendirir: tahmin + %30 pay (stratejiler rastgelelikle biraz farklı yol seçebilir)
   const est = await pub.estimateContractGas({ address, abi: PIXELWAR_ABI, functionName: "stepAgents", account });
-  const hash = await serial(() => wallet.writeContract({ address, abi: PIXELWAR_ABI, functionName: "stepAgents", account, chain, gas: (est * 13n) / 10n }));
+  const hash = await serial(() => wallet.writeContract({ address, abi: PIXELWAR_ABI, functionName: "stepAgents", account, chain, gas: (est * 11n) / 10n }));
   return { status: 200, body: { ok: true, hash } };
 }
