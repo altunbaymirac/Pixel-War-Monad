@@ -11,8 +11,10 @@ export const CHAIN = {
 };
 
 /** Salonda herkes aynı IP'den gelir: bir RPC sınıra takılırsa sıradakine geç */
+// Her oyuncu sırayı karışık alır: salondaki yük tek bir RPC'ye yığılmaz
 export const RPCS: string[] = CHAIN.chainId === 10143
   ? [...new Set([CHAIN.rpc, "https://rpc-testnet.monadinfra.com", "https://rpc.ankr.com/monad_testnet", "https://monad-testnet.drpc.org"])]
+      .map((u) => [Math.random(), u] as const).sort((x, y) => x[0] - y[0]).map(([, u]) => u)
   : [CHAIN.rpc];
 
 /** ?mode=sim|chain ile zorlanabilir; kontrat adresi yoksa simülasyon */
