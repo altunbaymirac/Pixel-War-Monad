@@ -126,18 +126,20 @@ export function Stats() {
   );
 }
 
+const PUBLIC_URL = ((import.meta.env.VITE_PUBLIC_URL as string | undefined) || "https://kayseri-pixel-war.vercel.app").replace(/\/$/, "");
+
 export function JoinQR({ size = 150 }: { size?: number }) {
-  const url = `${location.origin}${location.pathname}${location.search}#/`;
+  // projeksiyon localhost'tan açılsa da telefonlar canlı adrese gitsin
+  const local = /^(localhost|127\.|0\.0\.0\.0)/.test(location.hostname);
+  const url = local ? `${PUBLIC_URL}/#/` : `${location.origin}${location.pathname}${location.search}#/`;
   const [src, setSrc] = useState("");
   useEffect(() => { void QRCode.toDataURL(url, { margin: 1, width: size * 2, color: { dark: "#0b0820", light: "#ffffff" } }).then(setSrc); }, [url, size]);
-  const local = /^(localhost|127\.)/.test(location.hostname);
   return (
     <div className="qr">
       {src && <img src={src} width={size} height={size} alt="Katılmak için tara" />}
       <div>
         <b>Tara, takımını seç, boya!</b>
         <small>{url.replace(/^https?:\/\//, "").replace(/#\/$/, "")}</small>
-        {local && <small className="warn">localhost: telefonlar açamaz, ağ IP'si ya da canlı adresi kullan</small>}
       </div>
     </div>
   );

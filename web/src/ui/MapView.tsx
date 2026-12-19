@@ -124,8 +124,9 @@ export function MapView(props: Props) {
         let col: [number, number, number] = v ? TEAMS[v - 1].rgb : FLOOR[dist % 2];
         const pend = store.pending.get(c);
         if (spawnMode && interactive) {
+          // doğma: dolu yerler kararır, boşlar sadece hafifçe aydınlanır (takım rengi değil: sahipli sanılmasın)
           if (v) col = [col[0] * 0.3, col[1] * 0.3, col[2] * 0.3];
-          else if (my) col = mix(col, TEAMS[my - 1].rgb, 0.3);
+          else col = mix(col, [255, 255, 255], 0.07);
         } else if (pend) {
           col = mix(col, TEAMS[pend - 1].rgb, 0.6);
         } else if (my && v !== my && costOf(cells, c, my)) {
