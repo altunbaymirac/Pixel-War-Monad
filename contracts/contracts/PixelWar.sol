@@ -17,15 +17,18 @@ contract PixelWar is ERC721 {
     uint256 public constant MAX_BATCH = 32;
     uint256 public constant BASE_R = 2;
     uint256 public constant SPAWN_R = 2;
-    uint256 public constant INK_BASE = 40; // depo tabanı
-    uint256 public constant INK_RATE = 4; // saniyede gelen asker tabanı
-    uint256 internal constant COST_EMPTY = 1;
-    uint256 internal constant COST_ENEMY = 2;
+    // 1 asker = 100 birim. Böylece 2,54 maliyet ve 4,8/sn üretim tam hesaplanır.
+    uint256 public constant INK_UNIT = 100;
+    uint256 public constant INK_BASE = 4000; // depo tabanı
+    uint256 public constant INK_RATE = 400; // saniyede gelen asker tabanı
+    uint256 internal constant COST_EMPTY = 100;
+    uint256 internal constant COST_ENEMY = 200;
 
     struct Player {
         uint32 round; // en son oynadığı tur
         uint8 team1; // takım + 1 (0 = yok)
         uint16 spawn1; // doğma merkezi + 1 (0 = doğmadı)
+        uint8 emptyCount; // Yağlama, doğma hariç
         uint32 ink; // son kayıttaki asker
         uint64 at; // son kayıt zamanı
     }
@@ -37,6 +40,7 @@ contract PixelWar is ERC721 {
     uint32 public round;
     uint64 public roundEnd; // 0 = süresiz
     uint32[4] public teamCells; // üs dışı hücre sayısı (bu tur)
+    uint256 public roundStartBlock;
     uint32 public roundPlayers;
 
     /// hücre değeri: (tur etiketi << 8) | takım+1. Etiket tutmayan hücre boştur: yeni tur O(1).
@@ -107,6 +111,7 @@ contract PixelWar is ERC721 {
         mask = mask_;
         bases = bases_;
         round = 1;
+        roundStartBlock = block.number;
         emit RoundStarted(1, 0);
     }
 
@@ -118,6 +123,7 @@ contract PixelWar is ERC721 {
         roundEnd = duration == 0 ? 0 : uint64(block.timestamp) + duration;
         delete teamCells;
         roundPlayers = 0;
+        roundStartBlock = block.number;
         emit RoundStarted(round, roundEnd);
     }
 
@@ -218,7 +224,7 @@ contract PixelWar is ERC721 {
         Player memory p = players[who];
         if (p.round != round) {
             (uint256 max,) = inkCap(team);
-            p = Player({round: round, team1: t1, spawn1: 0, ink: uint32(max), at: uint64(block.timestamp)});
+            p = Player({emptyCount: 0, round: round, team1: t1, spawn1: 0, ink: uint32(max), at: uint64(block.timestamp)});
             ag.head = bases[team];
             ag.lastDir = 4;
         }
@@ -239,9 +245,9 @@ contract PixelWar is ERC721 {
             uint256 next = _step(head, dir);
             uint8 prev = around[dir];
             if (prev != t1) {
-                uint256 cost = prev == 0 ? COST_EMPTY : COST_ENEMY;
+                uint256 cost = _cost(prev);
                 if (ink < cost) break;
-                ink -= cost;
+                ink = _pay(p, prev, ink, cost);
                 cells[next] = (uint16(tag) << 8) | t1;
                 if (prev != 0) teamCells[prev - 1] -= 1;
                 teamCells[team] += 1;
@@ -339,9 +345,9 @@ contract PixelWar is ERC721 {
             if (c >= CELLS || !_playable(c) || _baseTeam(c) != 0) continue;
             uint8 prev = _owner(c, tag);
             if (prev == t1) continue;
-            uint256 cost = prev == 0 ? COST_EMPTY : COST_ENEMY;
+            uint256 cost = _cost(prev);
             if (ink < cost || !_touches(c, t1, tag)) continue;
-            ink -= cost;
+            ink = _pay(p, prev, ink, cost);
             cells[c] = (uint16(tag) << 8) | t1;
             if (prev != 0) teamCells[prev - 1] -= 1;
             teamCells[team] += 1;
@@ -410,8 +416,10 @@ contract PixelWar is ERC721 {
     /// Toprak ekonomisi: her 50 hücre depoya +1 (en çok +80), her 500 hücre dolum hızına +1 (en çok +4)
     function inkCap(uint8 team) public view returns (uint256 max, uint256 rate) {
         uint256 owned = teamCells[team];
-        max = INK_BASE + _min(80, owned / 50);
-        rate = INK_RATE + _min(4, owned / 500);
+        max = INK_BASE + INK_UNIT * _min(80, owned / 50);
+        rate = INK_RATE + INK_UNIT * _min(4, owned / 500);
+        if (team == 0) rate = rate * 120 / 100;
+        if (team == 1) max = max * 135 / 100;
     }
 
     function teamOf(address who) external view returns (uint8) {
@@ -432,11 +440,25 @@ contract PixelWar is ERC721 {
         p = players[msg.sender];
         if (p.round != round || p.team1 == 0) {
             (uint256 max,) = inkCap(team);
-            p = Player({round: round, team1: team + 1, spawn1: 0, ink: uint32(max), at: uint64(block.timestamp)});
+            p = Player({emptyCount: 0, round: round, team1: team + 1, spawn1: 0, ink: uint32(max), at: uint64(block.timestamp)});
             roundPlayers += 1;
         } else if (p.team1 != team + 1) {
             revert WrongTeam();
         }
+    }
+
+    function _cost(uint8 prev) internal pure returns (uint256) {
+        if (prev == 0) return COST_EMPTY;
+        return prev == 3 ? COST_ENEMY * 127 / 100 : COST_ENEMY;
+    }
+
+    // Internal memory references retain progress between steps in this batch.
+    function _pay(Player memory p, uint8 prev, uint256 ink, uint256 cost) internal pure returns (uint256) {
+        if (p.team1 == 4 && prev == 0 && ++p.emptyCount == 7) {
+            p.emptyCount = 0;
+            return ink;
+        }
+        return ink - cost;
     }
 
     function _inkNow(Player memory p, uint8 team) internal view returns (uint256) {

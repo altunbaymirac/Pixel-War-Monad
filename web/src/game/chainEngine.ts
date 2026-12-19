@@ -11,7 +11,7 @@ import { GREEDY_ABI, GREEDY_BYTECODE, PIXELWAR_ABI } from "./abi.gen";
 import { CHAIN, RPCS } from "./config";
 import { MSG, type Engine, type EngineStatus, type PaintResult } from "./engine";
 import { GameStore } from "./store";
-import { MAX_BATCH, canSpawn, simulate } from "./rules";
+import { MAX_BATCH, canSpawn, simulate, inkCap } from "./rules";
 
 const MIN_GAS = 8n * 10n ** 16n; // 0.08 MON: en büyük tek işlem (Monad gas limitini ücretlendirir)
 const MAX_RANGE = 100n; // tek getLogs çağrısında en çok blok
@@ -88,27 +88,30 @@ export class ChainEngine implements Engine {
    */
   private async loadAll() {
     const mine = !this.projector;
-    const [head, round, end, snap, p, inkOf, myName] = await Promise.all([
+    const [head, round, end, snap, p, inkOf, myName, start] = await Promise.all([
       this.pub.getBlockNumber({ cacheTime: 0 }),
       this.read<number>("round"),
       this.read<bigint>("roundEnd"),
       this.read<`0x${string}`>("snapshot", []),
-      mine ? this.read<readonly [number, number, number, number, bigint]>("players", [this.address]) : null,
+      mine ? this.read<readonly [number, number, number, number, number, bigint]>("players", [this.address]) : null,
       mine ? this.read<readonly [bigint, bigint, bigint]>("inkOf", [this.address]) : null,
       mine ? this.read<string>("nameOf", [this.address]) : null,
+      this.read<bigint>("roundStartBlock"),
     ]);
     this.store.reset(Number(round), end ? Number(end) * 1000 : 0);
     const bytes = Uint8Array.from(snap.slice(2).match(/../g)!.map((h) => parseInt(h, 16)));
     this.store.load(bytes, Number(head) * 1e5 + 99_999);
     this.store.block = Number(head);
-    this.from = head + 1n;
+    const nameWindow = head > 800n ? head - 800n : 0n;
+    this.from = start < nameWindow ? start : nameWindow;
+    this.historyEnd = head;
     if (p) this.applyMe(Number(round), p);
-    if (inkOf) this.store.myInk = { ink: Number(inkOf[0]), at: Date.now() };
+    if (inkOf) this.store.myInk = { ink: Number(inkOf[0]) / 100, at: Date.now() };
     if (myName && !this.name) { this.name = myName; localStorage.setItem("pw-name", myName); }
     if (this.name) this.store.setName(this.address, this.name);
     this.store.emit();
 
-    void this.history(head);
+    void this.poll();
     void this.loadAgents().catch(() => {});
     void (async () => {
       // biten tur ilan edildiyse göster; kupam bekliyorsa bas
@@ -120,22 +123,13 @@ export class ChainEngine implements Engine {
     })().catch(() => {});
   }
 
-  /** son ~800 bloktaki doğmalar ve adlar: parçalar paralel (tek toplu istek) */
-  private async history(head: bigint) {
-    const back = head > 800n ? head - 800n : 0n;
-    const parts: Promise<void>[] = [];
-    for (let a = back; a <= head; a += MAX_RANGE) {
-      const b = a + MAX_RANGE - 1n < head ? a + MAX_RANGE - 1n : head;
-      parts.push(this.pub.getLogs({ address: CHAIN.address!, fromBlock: a, toBlock: b }).then((logs) => { this.applyLogs(logs, null, true); }).catch(() => {}));
-    }
-    await Promise.all(parts);
-    this.store.emit();
-  }
+  private historyEnd = -1n;
 
-  private applyMe(round: number, p: readonly [number, number, number, number, bigint]) {
+  private applyMe(round: number, p: readonly [number, number, number, number, number, bigint]) {
     const [pr, team1, spawn1] = p;
     if (pr === round && team1 > 0) {
       this.store.lockedTeam = team1 - 1;
+      this.store.emptyCount = p[3];
       this.team = team1 - 1;
       localStorage.setItem(`pw-team-${CHAIN.address}`, String(this.team));
       if (spawn1 > 0 && !this.store.spawnOf(this.address)) this.store.addSpawn({ player: this.address, team: team1 - 1, center: spawn1 - 1 });
@@ -144,7 +138,11 @@ export class ChainEngine implements Engine {
 
   private async syncInk() {
     const [ink] = await this.read<readonly [bigint, bigint, bigint]>("inkOf", [this.address]);
-    this.store.myInk = { ink: Number(ink), at: Date.now() };
+    if (this.team === 3) {
+      const p = await this.read<readonly number[]>("players", [this.address]);
+      this.store.emptyCount = p[0] === this.store.round.id ? p[3] : 0;
+    }
+    this.store.myInk = { ink: Number(ink) / 100, at: Date.now() };
   }
 
   status(): EngineStatus { return { pending: this.pending, error: this.error, needsGas: !this.projector && this.balance < MIN_GAS }; }
@@ -153,6 +151,8 @@ export class ChainEngine implements Engine {
 
   async join(team: number) {
     if (this.store.lockedTeam !== null && this.store.lockedTeam !== team) throw new Error(MSG.locked);
+    if (this.store.lockedTeam === null) this.store.myInk = { ink: inkCap(this.store.teamCells(team), team).max, at: Date.now() };
+    this.projector = false;
     this.team = team;
     localStorage.setItem(`pw-team-${CHAIN.address}`, String(team));
     void this.checkGas();
@@ -181,7 +181,7 @@ export class ChainEngine implements Engine {
         this.funding = Date.now();
         const r = await fetch("/api/fund", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: this.address }) });
         if (!r.ok) this.error = ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Gas dağıtıcı: ${r.status}`;
-        else this.error = "";
+        else { this.error = ""; this.balance = await this.pub.getBalance({ address: this.address }); }
       }
       if (this.balance >= MIN_GAS) void this.pushName();
     } catch (e) {
@@ -228,8 +228,8 @@ export class ChainEngine implements Engine {
     if (this.store.lockedTeam !== null && this.store.lockedTeam !== team) throw new Error(MSG.locked);
     const e = this.store.round.endsAt;
     if (e && Date.now() > e) throw new Error(MSG.over);
-    const ink = Math.floor(this.store.inkNow(team).ink);
-    const plan = simulate(this.store.cells, team + 1, list.slice(0, MAX_BATCH), ink);
+    const ink = this.store.inkNow(team).ink;
+    const plan = simulate(this.store.cells, team + 1, list.slice(0, MAX_BATCH), ink, this.store.emptyCount);
     if (!plan.got.length) throw new Error(ink < 1 ? MSG.noInk : MSG.notAdjacent);
     this.store.spendInk(team, ink - plan.ink);
     for (const c of plan.got) this.store.pending.set(c, team + 1);
@@ -302,7 +302,7 @@ export class ChainEngine implements Engine {
     if (this.projector || this.claiming) return;
     this.claiming = true;
     try {
-      const [pr, team1] = await this.read<readonly [number, number, number, number, bigint]>("players", [this.address]);
+      const [pr, team1] = await this.read<readonly [number, number, number, number, number, bigint]>("players", [this.address]);
       if (!pr || !team1) return;
       const w = await this.read<number>("winnerOf", [pr]);
       if (w !== team1) return;
@@ -362,6 +362,7 @@ export class ChainEngine implements Engine {
           }
           break;
         case "RoundFinalized":
+          if (Number(args.round) !== this.store.round.id) break;
           this.store.final = { round: Number(args.round), team: Number(args.team), cells: Number(args.cells) };
           if (!history) void this.maybeClaim();
           break;
@@ -386,6 +387,17 @@ export class ChainEngine implements Engine {
     for (let a = from; a <= to; a += MAX_RANGE) {
       const b = a + MAX_RANGE - 1n < to ? a + MAX_RANGE - 1n : to;
       const logs = await this.pub.getLogs({ address: CHAIN.address!, fromBlock: a, toBlock: b });
+      // Receipts can arrive before earlier moves. Only the ordered RPC scan awards points.
+      const spawns = new Set<string>();
+      for (const log of parseEventLogs({ abi: PIXELWAR_ABI, logs })) {
+        if (log.eventName === "Spawned") spawns.add(String(log.transactionHash));
+        if (log.eventName !== "Painted" || Number(log.args.round) !== this.store.round.id) continue;
+        if (history) { this.store.stats.tx++; this.store.stats.players.add(log.args.player.toLowerCase()); }
+        this.store.ranking.apply({
+          player: log.args.player, team: Number(log.args.team), cells: Array.from(log.args.cells),
+          order: Number(log.blockNumber) * 1e5 + Number(log.logIndex),
+        }, spawns.has(String(log.transactionHash)), history);
+      }
       this.applyLogs(logs, null, history);
     }
     this.store.emit();
@@ -395,6 +407,13 @@ export class ChainEngine implements Engine {
     if (this.polling) return;
     this.polling = true;
     try {
+      // Replay in order before live events. Retry only unfinished ranges on RPC errors.
+      while (this.from <= this.historyEnd) {
+        const last = this.from + MAX_RANGE - 1n;
+        const to = last < this.historyEnd ? last : this.historyEnd;
+        await this.scan(this.from, to, true);
+        this.from = to + 1n;
+      }
       const head = await this.pub.getBlockNumber({ cacheTime: 0 });
       this.store.block = Number(head);
       if (head >= this.from) {

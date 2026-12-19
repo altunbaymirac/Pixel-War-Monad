@@ -9,6 +9,19 @@ function api(env: ServerEnv): Plugin {
     name: "pixelwar-api",
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
+        if (req.url === "/local-rpc" && req.method === "POST" && env.VITE_CHAIN_ID === "31337" && env.VITE_RPC_URL === "http://127.0.0.1:8545") {
+          let data = "";
+          for await (const chunk of req) data += chunk;
+          try {
+            const calls = JSON.parse(data);
+            const allowed = /^eth_(call|chainId|blockNumber|getLogs|getBalance|getBlockByNumber|getTransactionCount|getTransactionReceipt|getTransactionByHash|estimateGas|feeHistory|maxPriorityFeePerGas|gasPrice|sendRawTransaction)$/;
+            if (![calls].flat().every(c => allowed.test(c.method))) { res.statusCode = 403; res.end(); return; }
+            const reply = await fetch(env.VITE_RPC_URL, {method:"POST", headers:{"Content-Type":"application/json"}, body:data});
+            res.setHeader("Content-Type","application/json");
+            res.end(await reply.text());
+          } catch { res.statusCode = 502; res.end(); }
+          return;
+        }
         const fn = routes[req.url as keyof typeof routes];
         if (!fn || req.method !== "POST") return next();
         let raw = "";

@@ -78,13 +78,13 @@ describe("PixelWar", () => {
     expect(await pw.read.teamCells([0])).to.equal(line.length);
   });
 
-  it("asker biter, saniyede 4 dolar; rakip hücre 2 asker", async () => {
+  it("asker biter, Pastırma saniyede 4,8 dolar; rakip hücre 2 asker", async () => {
     const { pw, alice, bob, send } = await deploy();
     const line = lineFrom(map.bases[0], 40);
     // 40 askerle 32 boş hücre (32 asker), sonra 8 asker kalır
     await send(pw.write.paint([0, line.slice(0, 32)], { account: alice.account }));
     const [ink] = await pw.read.inkOf([alice.account.address]);
-    expect(Number(ink)).to.be.within(8, 12);
+    expect(Number(ink)).to.be.within(800, 1280);
     // Bob (Mantı) Alice'in hattına kendi toprağından ulaşamaz: komşu değil, atlanır
     await send(pw.write.paint([1, [line[0]]], { account: bob.account }));
     expect(await pw.read.cellOwner([line[0]])).to.equal(1);
@@ -194,7 +194,7 @@ describe("PixelWar", () => {
     const c0 = await pw.read.teamCells([0]);
     expect(c0 <= 6 * 9).to.equal(true);
     const [ink] = await pw.read.inkOf([a0]);
-    expect(ink <= 40n).to.equal(true);
+    expect(ink <= 4000n).to.equal(true);
     await hre.network.provider.send("evm_increaseTime", [5]);
     await send(pw.write.stepAgents());
     expect((await pw.read.teamCells([0])) > c0).to.equal(true);
@@ -220,10 +220,30 @@ describe("PixelWar", () => {
   it("toprak büyüdükçe depo büyür; 32 hücrenin gas maliyeti", async () => {
     const { pw, pub, alice, send } = await deploy();
     const [max0] = await pw.read.inkCap([0]);
-    expect(max0).to.equal(40n);
+    expect(max0).to.equal(4000n);
     const rc = await send(pw.write.paint([0, lineFrom(map.bases[0], 32)], { account: alice.account }));
     console.log(`      32 hücre gas: ${rc.gasUsed}`);
     expect(Number(rc.gasUsed)).to.be.below(1_000_000);
     void pub;
+  });
+
+  it("pasifler: üretim, kapasite ve iki hamleye yayılan iade", async () => {
+    const { pw, alice, send } = await deploy();
+    expect(await pw.read.inkCap([0])).to.deep.equal([4000n, 480n]);
+    expect(await pw.read.inkCap([1])).to.deep.equal([5400n, 400n]);
+    const line = lineFrom(map.bases[3], 14);
+    await send(pw.write.paint([3, line.slice(0, 4)], { account: alice.account }));
+    expect((await pw.read.players([alice.account.address]))[3]).to.equal(4);
+    await send(pw.write.paint([3, line.slice(4)], { account: alice.account }));
+    expect((await pw.read.inkOf([alice.account.address]))[0]).to.equal(3200n);
+  });
+
+  it("Erciyes hücresi 2,54 asker tutar", async () => {
+    const { pw, alice, bob, send } = await deploy();
+    const c = emptySpot();
+    await send(pw.write.spawn([2, c], { account: alice.account }));
+    await send(pw.write.spawn([1, c + 6], { account: bob.account }));
+    await send(pw.write.paint([1, [c + 3, c + 2]], { account: bob.account }));
+    expect((await pw.read.inkOf([bob.account.address]))[0]).to.equal(5400n - 100n - 254n);
   });
 });

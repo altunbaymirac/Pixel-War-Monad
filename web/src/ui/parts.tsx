@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { TEAMS } from "../game/teams";
-import { DISTRICT_NAMES, LANDMARKS } from "../game/map";
+import { PLAYABLE, DISTRICT_NAMES, LANDMARKS } from "../game/map";
 import { eventHolder, nextEvent } from "../game/events";
 import { CHAIN } from "../game/config";
 import { fmtTime, useEngine, useNow, useStore } from "./hooks";
@@ -80,7 +80,7 @@ export function Leaderboard() {
               <span className="br-name">{t.name}</span>
               <span className="br-bar"><i style={{ width: `${(s.score / top) * 100}%` }} /></span>
               <span className="br-meta">
-                {s.cells} piksel · {s.districts.length} ilçe{s.landmarks.length ? ` · ${s.landmarks.map((l) => LANDMARKS[l].emoji).join("")}` : ""}{s.bonus ? ` · 🚩+${s.bonus}` : ""}
+                %{(s.cells * 100 / PLAYABLE).toFixed(1)} · {[...store.ranking.rows.values()].filter(r => r.team === s.team).length} oyuncu · {s.districts.length} ilçe{s.landmarks.length ? ` · ${s.landmarks.map((l) => LANDMARKS[l].emoji).join("")}` : ""}{s.bonus ? ` · 🚩+${s.bonus}` : ""}
               </span>
             </span>
             <span className="br-score">{s.score.toLocaleString("tr")}</span>
@@ -115,9 +115,9 @@ export function Stats() {
   useNow(1000);
   const items = [
     ["BLOK", "#" + store.block.toLocaleString("tr")],
-    ["TPS", store.tps().toFixed(1)],
+    ["OYUN TPS", store.tps().toFixed(1)],
     ["İŞLEM", store.stats.tx.toLocaleString("tr")],
-    ["OYUNCU", String(store.stats.players.size)],
+    ["OYUNCU", String(store.ranking.rows.size)],
   ];
   return (
     <div className="stats">
@@ -153,6 +153,7 @@ function TrophyNote() {
   const f = store.final?.round === store.round.id ? store.final : null;
   const mine = store.trophy;
   if (mine?.state === "done" && mine.id) {
+    if (CHAIN.chainId === 31337) return <div className="w-trophy done">🏆 Yerel kupa #{mine.id} cüzdanında</div>;
     return (
       <a className="w-trophy done" href={`${CHAIN.explorer}/address/${CHAIN.address}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
         🏆 Kupa NFT #{mine.id} cüzdanında ↗
@@ -185,4 +186,20 @@ export function Winner({ onClose }: { onClose: () => void }) {
       </div>
     </div>
   );
+}
+
+export function PlayerBoard() {
+  const store = useStore();
+  const me = useEngine().address.toLowerCase();
+  const rows = [...store.ranking.rows.values()].sort((a,b) => b.points - a.points || a.address.localeCompare(b.address));
+  return <div className="players">
+    {!rows.length && <p className="muted">İlk oyuncu bekleniyor…</p>}
+    {rows.map(({address, team, points}, i) => {
+      const t = TEAMS[team];
+      return <div key={address} className="player-row" aria-current={address === me ? "true" : undefined} style={{"--c": t.color, "--g": t.glow} as React.CSSProperties}>
+        <small>{i+1}</small><span>{t.emoji}</span>
+        <strong>{address === me && "Sen · "}{store.agentOf(address)?.name ?? store.nameOf(address)}</strong><b>{points}</b>
+      </div>;
+    })}
+  </div>;
 }

@@ -4,7 +4,7 @@
  */
 import type { Engine } from "./engine";
 import { CELLS, baseTeam } from "./map";
-import { bordersTeam, planStep } from "./rules";
+import { bordersTeam, planStep, price } from "./rules";
 
 const STEP_MS = 450;
 const STEP_CELLS = 8;
@@ -90,7 +90,7 @@ export class AttackManager {
     for (const a of this.list) {
       if (a.busy) continue;
       const left = a.budget - a.spent;
-      const ink = Math.floor(this.engine.store.inkNow(team).ink);
+      const ink = this.engine.store.inkNow(team).ink;
       const budget = Math.min(left, ink);
       if (left < 1) { this.cancel(a.id); continue; }
       if (budget < 1) continue;
@@ -105,7 +105,7 @@ export class AttackManager {
       }
       a.idle = 0;
       a.busy = true;
-      const cost = step.reduce((s, c) => s + (view[c] ? 2 : 1), 0);
+      const cost = step.reduce((s, c) => s + price(view[c]), 0);
       a.spent += cost;
       this.engine.paint(step)
         .then((r) => this.onStep(r.cells, r.captures))

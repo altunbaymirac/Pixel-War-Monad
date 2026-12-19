@@ -1,6 +1,7 @@
+import { CHAIN } from "../game/config";
 import { useEffect, useRef, useState } from "react";
 import { MapView } from "./MapView";
-import { EventBox, Feed, JoinQR, Leaderboard, Logo, NetBadge, Stats, Timer, Winner } from "./parts";
+import { EventBox, Feed, JoinQR, Leaderboard, Logo, NetBadge, PlayerBoard, Stats, Timer, Winner } from "./parts";
 import { AgentList } from "./Agents";
 import { useEngine, useNow, useStore } from "./hooks";
 import { setSound, sfx, soundOn, unlockAudio } from "./sound";
@@ -14,6 +15,7 @@ export function Screen() {
   const [panel, setPanel] = useState(false);
   const [sound, setS] = useState(soundOn());
   const lastEv = useRef(-1);
+  const notice = store.ranking.notice;
   const ev = store.activeEvent(now);
 
   // yeni hedef duyurusunda gong, son saniyelerde tik
@@ -31,7 +33,7 @@ export function Screen() {
     const id = window.setInterval(() => {
       const end = store.round.endsAt;
       const token = sessionStorage.getItem("pw-admin") ?? "";
-      if (!end || Date.now() > end || (engine.kind === "chain" && !token)) return;
+      if (!end || Date.now() > end || (engine.kind === "chain" && CHAIN.chainId !== 31337 && !token)) return;
       void engine.tickAgents(token).catch(() => {});
     }, 6000); // bir adım ~1M gas: Monad limitten ücretlendirir
     return () => window.clearInterval(id);
@@ -43,7 +45,7 @@ export function Screen() {
     const end = store.round.endsAt;
     if (!end || now < end + 1500 || store.final || finalized.current === store.round.id) return;
     const token = sessionStorage.getItem("pw-admin") ?? "";
-    if (engine.kind === "chain" && !token) return;
+    if (engine.kind === "chain" && CHAIN.chainId !== 31337 && !token) return;
     finalized.current = store.round.id;
     engine.finalize(store.leader().team, token).catch(() => { finalized.current = 0; });
   }, [now, store, engine]);
@@ -51,13 +53,13 @@ export function Screen() {
   return (
     <div className="screen" onPointerDown={unlockAudio}>
       <aside className="side">
-        <Logo />
+        <a href="#/" aria-label="Takım seçimine dön"><Logo /></a>
         <Timer />
-        <h3>SKOR</h3>
+        <h3>TAKIMLAR</h3>
         <Leaderboard />
         <div className="rules">
           <div><b>Dokun ⚔️</b> askerin sınırdan hedefe ilerler</div>
-          <div><b>Asker 🪖</b> boş piksel 1, rakip 2 · toprak büyüdükçe artar</div>
+          <div><b>Asker 🪖</b> boş 1 · rakip 2 · Erciyes 2,54</div>
           <div><b>Hedef 🚩</b> 30 sn sonunda tutan takım +120 / +150</div>
           <div><b>Puan</b> piksel 1 · ilçe hakimiyeti +40 · simgeler</div>
         </div>
@@ -65,20 +67,23 @@ export function Screen() {
       <main className="screen-map">
         <MapView store={store} labels />
         <div className="screen-top"><EventBox big /></div>
+        {notice && now - notice.time < 3200 && <div className="capture">{store.nameOf(notice.address)} · {notice.district} +10</div>}
         <div className="screen-net"><NetBadge /></div>
       </main>
       <aside className="side">
-        <Stats />
+        <h3>OYUNCULAR</h3>
+        <PlayerBoard />
         {store.agents.length > 0 && <><h3>🤖 AJAN SAVAŞI</h3><AgentList compact /></>}
-        <h3>CANLI İŞLEMLER</h3>
-        <Feed limit={14} />
-        <JoinQR />
+        <h3 className="feed-label">CANLI İŞLEMLER</h3>
+        <Feed limit={2} />
+        <JoinQR size={98} />
         <div className="host-btns">
           <button className="icon" onClick={() => { const v = !sound; setSound(v); setS(v); if (v) { unlockAudio(); sfx.gong(); } }}>{sound ? "🔊" : "🔇"}</button>
           <button className="icon" onClick={() => setPanel((p) => !p)}>⚙︎</button>
         </div>
         {panel && <HostPanel onRound={() => setClosed(0)} />}
       </aside>
+      <Stats />
       {closed !== store.round.id && <Winner onClose={() => setClosed(store.round.id)} />}
     </div>
   );
@@ -108,7 +113,7 @@ function HostPanel({ onRound }: { onRound: () => void }) {
   return (
     <div className="host">
       <b>Sunucu paneli</b>
-      {engine.kind === "chain" && <input type="password" placeholder="Yönetici parolası" value={token} onChange={(e) => setToken(e.target.value)} />}
+      {engine.kind === "chain" && CHAIN.chainId !== 31337 && <input type="password" placeholder="Yönetici parolası" value={token} onChange={(e) => setToken(e.target.value)} />}
       <div className="host-row">
         {[60, 180, 300].map((s) => <button key={s} disabled={busy} onClick={() => start(s)}>{s / 60} dk</button>)}
         <button disabled={busy} onClick={() => start(0)}>∞</button>

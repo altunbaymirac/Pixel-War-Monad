@@ -12,8 +12,10 @@ export const COST_EMPTY = 1;
 export const COST_ENEMY = 2;
 
 /** Toprak ekonomisi: her 50 hücre depoya +1 (en çok +80), her 500 hücre dolum hızına +1 (en çok +4) */
-export function inkCap(teamCells: number) {
-  return { max: INK_BASE + Math.min(80, Math.floor(teamCells / 50)), rate: INK_RATE + Math.min(4, Math.floor(teamCells / 500)) };
+export function inkCap(teamCells: number, team: number) {
+  const capacity = INK_BASE + Math.min(80, Math.floor(teamCells / 50));
+  const production = INK_RATE + Math.min(4, Math.floor(teamCells / 500));
+  return { max: capacity * (team === 1 ? 135 : 100) / 100, rate: production * (team === 0 ? 120 : 100) / 100 };
 }
 
 export function seedBases(cells: Uint8Array) {
@@ -26,25 +28,31 @@ export function seedBases(cells: Uint8Array) {
 export const touches = (cells: Uint8Array, c: number, t1: number) => neighbors(c).some((n) => cells[n] === t1);
 
 /** Takım t1 bu hücreyi alabilir mi; alabiliyorsa bedeli, alamıyorsa 0 */
+export const price = (owner: number) => owner === 0 ? COST_EMPTY : owner === 3 ? 2.54 : COST_ENEMY;
+
 export function costOf(cells: Uint8Array, c: number, t1: number): number {
   if (!playable(c) || baseTeam(c)) return 0;
   const v = cells[c];
   if (v === t1 || !touches(cells, c, t1)) return 0;
-  return v === 0 ? COST_EMPTY : COST_ENEMY;
+  return price(v);
 }
 
 /** Kontratın yaptığı gibi sırayla uygular: kabul edilen hücreler ve kalan asker */
-export function simulate(cells: Uint8Array, t1: number, list: number[], ink: number) {
+export function simulate(cells: Uint8Array, t1: number, list: number[], ink: number, emptyCount = 0) {
   const view = cells.slice();
   const got: number[] = [];
   for (const c of list) {
     const cost = costOf(view, c, t1);
     if (!cost || ink < cost) continue;
-    ink -= cost;
+    ink = Math.round((ink - cost) * 100) / 100;
+    if (t1 === 4 && !view[c] && ++emptyCount === 7) {
+      ink += 1;
+      emptyCount = 0;
+    }
     view[c] = t1;
     got.push(c);
   }
-  return { got, ink };
+  return { got, ink, emptyCount };
 }
 
 /** Doğma elması: merkezden Manhattan uzaklığı SPAWN_R'ye kadar boş, oynanabilir, üs dışı hücreler */
@@ -96,7 +104,7 @@ export function planStep(cells: Uint8Array, t1: number, target: number, budget: 
     const cost = costOf(view, best, t1);
     if (!cost) continue;
     if (budget < cost) break;
-    budget -= cost;
+    budget = Math.round((budget - cost) * 100) / 100;
     view[best] = t1;
     out.push(best);
     for (const n of neighbors(best)) consider(n);

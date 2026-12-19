@@ -5,13 +5,13 @@
 import { CELLS, xOf, yOf } from "./map";
 import { GameStore } from "./store";
 import { MSG, type Engine, type EngineStatus, type PaintResult } from "./engine";
-import { INK_BASE, MAX_BATCH, canSpawn, inkCap, planStep, simulate, spawnCells } from "./rules";
+import { MAX_BATCH, canSpawn, inkCap, planStep, simulate, spawnCells } from "./rules";
 import { TEAMS } from "./teams";
 
 const BLOCK_MS = 400;
 const BOT_NAMES = ["Talaslı Bot", "Develili Bot", "Hacılarlı Bot", "İncesulu Bot", "Bünyanlı Bot", "Yahyalılı Bot", "Tomarzalı Bot", "Sarızlı Bot", "Pınarbaşılı Bot", "Kocasinanlı Bot", "Melikgazili Bot", "Felahiyeli Bot"];
 
-interface Bot { id: string; team: number; ink: number; at: number; target: number; only: number }
+interface Bot { id: string; team: number; ink: number; emptyCount: number; at: number; target: number; only: number }
 
 const rand = (n: number) => Math.floor(Math.random() * n);
 
@@ -28,6 +28,12 @@ export class SimEngine implements Engine {
   private error = "";
   private statusFns = new Set<() => void>();
   private block = 1;
+  private sequence = 0;
+  private record(ev: import("./store").PaintEvent, spawn = false) {
+    ev.order = ++this.sequence;
+    this.store.ranking.apply(ev, spawn);
+    return this.store.apply(ev);
+  }
 
   constructor(private botCount = 10) {
     let a = localStorage.getItem("pw-sim-addr");
@@ -42,7 +48,7 @@ export class SimEngine implements Engine {
     this.store.reset(1, 0);
     if (this.name) this.store.setName(this.address, this.name);
     this.bots = Array.from({ length: this.botCount }, (_, i) => ({
-      id: "0xb0" + i.toString(16).padStart(38, "0"), team: i % 4, ink: INK_BASE, at: Date.now(), target: 0, only: 0,
+      id: "0xb0" + i.toString(16).padStart(38, "0"), team: i % 4, ink: inkCap(0, i % 4).max, emptyCount: 0, at: Date.now(), target: 0, only: 0,
     }));
     this.bots.forEach((b, i) => this.store.names.set(b.id, BOT_NAMES[i % BOT_NAMES.length]));
     // botlar biraz arayla doğar, sonra sırayla oynar
@@ -57,6 +63,7 @@ export class SimEngine implements Engine {
 
   async join(team: number) {
     if (this.store.lockedTeam !== null && this.store.lockedTeam !== team) throw new Error(MSG.locked);
+    if (this.store.lockedTeam === null) this.store.myInk = { ink: inkCap(this.store.teamCells(team), team).max, at: Date.now() };
     this.team = team;
     localStorage.setItem("pw-sim-team", String(team));
   }
@@ -92,7 +99,7 @@ export class SimEngine implements Engine {
   private applySpawn(player: string, team: number, center: number, mine = false) {
     const cells = spawnCells(this.store.cells, center);
     this.store.addSpawn({ player, team, center });
-    this.store.apply({ player, team, cells, order: this.block * 1e5, mine });
+    this.record({ player, team, cells, order: this.block * 1e5, mine }, true);
     return cells.length;
   }
 
@@ -102,16 +109,19 @@ export class SimEngine implements Engine {
     if (this.store.lockedTeam !== null && this.store.lockedTeam !== team) throw new Error(MSG.locked);
     if (this.roundOver()) throw new Error(MSG.over);
     const ink = this.store.inkNow(team).ink;
-    const plan = simulate(this.store.cells, team + 1, list.slice(0, MAX_BATCH), Math.floor(ink));
+    const plan = simulate(this.store.cells, team + 1, list.slice(0, MAX_BATCH), ink, this.store.emptyCount);
     if (!plan.got.length) throw new Error(ink < 1 ? MSG.noInk : MSG.notAdjacent);
-    this.store.spendInk(team, Math.floor(ink) - plan.ink);
+
     for (const c of plan.got) this.store.pending.set(c, team + 1);
     this.store.emit();
     return this.mine(() => {
       // blok anında yeniden doğrula (arada botlar oynamış olabilir)
-      const now = simulate(this.store.cells, team + 1, plan.got, Number.MAX_SAFE_INTEGER);
+      const available = this.store.inkNow(team).ink;
+      const now = simulate(this.store.cells, team + 1, plan.got, available, this.store.emptyCount);
+      this.store.emptyCount = now.emptyCount;
+      this.store.spendInk(team, available - now.ink);
       for (const c of plan.got) this.store.pending.delete(c);
-      const caps = this.store.apply({ player: this.address, team, cells: now.got, order: this.block * 1e5 + 1, mine: true });
+      const caps = this.record({ player: this.address, team, cells: now.got, order: this.block * 1e5 + 1, mine: true });
       return { cells: now.got.length, captures: caps };
     });
   }
@@ -134,7 +144,7 @@ export class SimEngine implements Engine {
   async newRound(seconds: number) {
     this.store.reset(this.store.round.id + 1, seconds ? Date.now() + seconds * 1000 : 0);
     if (this.name) this.store.setName(this.address, this.name);
-    for (const b of this.bots) { b.ink = INK_BASE; b.at = Date.now(); }
+    for (const b of this.bots) { b.ink = inkCap(0, b.team).max; b.emptyCount = 0; b.at = Date.now(); }
   }
 
   // ------------------------------------------------------------ botlar
@@ -152,7 +162,7 @@ export class SimEngine implements Engine {
       return;
     }
     const t1 = b.team + 1;
-    const cap = inkCap(this.store.teamCells(b.team));
+    const cap = inkCap(this.store.teamCells(b.team), b.team);
     b.ink = Math.min(cap.max, b.ink + ((Date.now() - b.at) / 1000) * cap.rate * 0.7);
     b.at = Date.now();
     if (b.ink < 8) return;
@@ -166,9 +176,10 @@ export class SimEngine implements Engine {
     }
     const step = planStep(cells, t1, b.target, Math.floor(b.ink * 0.6), 8, b.only);
     if (!step.length) { b.target = 0; return; }
-    const plan = simulate(cells, t1, step, Math.floor(b.ink));
+    const plan = simulate(cells, t1, step, b.ink, b.emptyCount);
+    b.emptyCount = plan.emptyCount;
     b.ink = plan.ink;
-    this.store.apply({ player: b.id, team: b.team, cells: plan.got, order: this.block * 1e5 + 2 + rand(1000) });
+    this.record({ player: b.id, team: b.team, cells: plan.got, order: this.block * 1e5 + 2 + rand(1000) });
   }
 
   private roomy(c: number) {

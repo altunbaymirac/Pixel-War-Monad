@@ -138,7 +138,7 @@ a { color: var(--monad2); }
 .expand { height: 52px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--c); font: 11px var(--pixel); white-space: nowrap;
   background: color-mix(in srgb, var(--c) 35%, var(--panel-solid)); box-shadow: 0 0 16px color-mix(in srgb, var(--c) 35%, transparent); }
 .expand:active { transform: scale(0.96); }
-.expand.pulse { animation: bump 1s ease-in-out infinite; }
+.expand.pulse { animation: hintGlow 1s ease-in-out infinite; }
 
 @keyframes glow { 50% { box-shadow: 0 0 36px color-mix(in srgb, var(--c) 65%, transparent); } }
 @keyframes bump { 50% { transform: scale(1.06); box-shadow: 0 0 30px var(--g); } }
@@ -248,3 +248,96 @@ a { color: var(--monad2); }
 .advanced summary { cursor: pointer; font-weight: 700; }
 .agents-page .primary { padding: 13px; border: 0; border-radius: 12px; background: linear-gradient(135deg, #8b6cff, #5b3ff0); color: #fff; font-weight: 800; font-size: 15px; cursor: pointer; box-shadow: 0 6px 24px #6d4cff55; }
 .agents-page .primary:disabled { opacity: .5; box-shadow: none; }
+
+/* Team selection and projector */
+.landing {display:grid;align-items:center}
+.landing-in {width:100%;max-width:1070px;gap:clamp(10px,2vh,22px)}
+.landing-bg {opacity:.19}
+.landing-in .lede,.landing-in .logo{text-align:center}
+.landing-in .net,.landing-in .links{justify-self:center}
+.team,.board-row,.player-row {
+  background:linear-gradient(125deg,color-mix(in srgb,var(--c) 36%,#0a0919),color-mix(in srgb,var(--c) 13%,#09081a));
+  border-color:color-mix(in srgb,var(--c) 60%,#17132d);
+}
+.team {padding:clamp(12px,1.5vw,21px);grid-template-rows:auto auto auto 1fr auto auto;gap:9px}
+.team .t-slogan {min-height:20px;color:#e2ddec}
+.team .t-stat,.name span,.br-rank,.br-meta,.stat small,.side h3 {color:#c8c4de}
+.team .t-cta{padding-top:4px}
+.perk {display:flex;flex-direction:column;gap:4px;line-height:1.35;font-size:14px;color:#fff;border-top:1px solid #ffffff29;padding-top:12px;min-height:92px}
+.perk b {color:var(--g);font-size:16px}
+.player-row{display:grid;grid-template-columns:20px auto 1fr auto;gap:8px;padding:9px 11px;align-items:center;border-radius:10px;border-left:4px solid var(--c);font-size:14px}
+.player-row strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.player-row small,.player-row b{font:700 14px var(--mono);color:var(--g)}
+.players{display:grid;gap:5px;overflow:auto;align-content:start;min-height:90px;scrollbar-width:thin}
+.side>a{text-decoration:none;color:inherit}
+.capture{position:absolute;bottom:65px;left:50%;transform:translateX(-50%);background:#211b42ed;padding:10px 20px;border:1px solid var(--gold);border-radius:14px;white-space:nowrap;color:var(--gold);font-weight:700}
+.screen>.stats{grid-column:1/-1;grid-template-columns:repeat(4,1fr)}
+.screen .stat{display:flex;align-items:center;justify-content:space-between}
+.screen .host {position:absolute;right:16px;bottom:110px;z-index:8;box-shadow:0 8px 32px #0009}
+@media(min-width:901px){
+ .screen{grid-template-columns:clamp(250px,24vw,330px) minmax(0,1fr) clamp(235px,23vw,325px);grid-template-rows:minmax(0,1fr) auto;height:100dvh;gap:12px}
+ .screen-map{height:auto}
+ .screen .side{gap:9px;overflow:auto}
+ .screen .players{flex:1}
+ .screen .feed{flex:0 0 64px}
+ .screen .br-score{font-size:clamp(11px,1vw,15px)}
+ .screen .board-row{padding:10px 8px;gap:5px;grid-template-columns:18px 30px minmax(0,1fr) auto}
+ .screen .board-row .br-meta{white-space:normal}
+ .screen .qr small{font-size:10px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+}
+@media(max-height:760px) and (min-width:901px){
+ .screen .feed,.screen .feed-label{display:none}
+ .screen .board-row{padding:6px}
+ .screen .rules{font-size:12px}
+}
+@media(max-width:900px){
+ .screen-map{grid-row:1;height:66vh}
+ .screen>.stats{grid-template-columns:1fr 1fr}
+ .screen .players{max-height:380px}
+ .screen .host{position:static}
+ .screen .feed{flex:auto}
+}
+@media(max-width:760px){
+ .teams{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .team{gap:6px}
+ .t-name{font-size:12px}
+ .t-slogan{display:none}
+ .team{grid-template-rows:auto auto 1fr auto auto}
+ .perk{font-size:12px;min-height:82px;padding-top:7px}
+ .perk b{font-size:13px}
+ .t-emoji{font-size:26px}
+ .team .t-stat{font-size:10px}
+ .landing-in{padding:12px;gap:10px}
+ .landing-in .lede{font-size:13px}
+}
+@keyframes hintGlow {50% {box-shadow:0 0 20px var(--c)}}
+.screen .logo-m{font-size:clamp(16px,1.65vw,22px)}
+.links{flex-wrap:wrap;row-gap:8px}
+@media(max-width:390px){.links{font-size:12px;gap:10px}}
+.personal-score{position:absolute;left:12px;bottom:12px;pointer-events:none;font:600 13px var(--mono);padding:8px 12px;color:var(--g);background:#0b0820de;border:1px solid var(--c);border-radius:20px}
+
+/* Oyuncu ekranı: geniş ekranda haritanın iki yanında, dar ekranda tek panelde. */
+.battle-layout { display:flex; flex:1; min-height:0; }
+.battle-layout .stage { min-width:0; }
+.battle-board { display:none; }
+.rank-open { border-color:var(--monad2); color:white; background:#463789; min-height:36px; }
+.rank-dialog { width:min(94vw,460px); max-height:85dvh; padding:0 14px 16px; color:var(--text); background:#100d28; border:1px solid var(--line2); border-radius:18px; overscroll-behavior:contain; }
+.rank-dialog::backdrop { background:#050315bb; }
+.rank-dialog form { position:sticky; top:0; background:#100d28; display:flex; justify-content:space-between; align-items:center; padding:14px 0; z-index:1; }
+.rank-dialog h3,.battle-board h3 { margin:12px 0; color:var(--monad2); font:11px var(--pixel); }
+.rank-dialog .players { overflow:visible; }
+.play .board-row { padding:8px; grid-template-columns:18px 28px minmax(0,1fr) auto; gap:6px; }
+.play .br-score { font-size:12px; }
+.play .br-meta { white-space:normal; }
+.player-row[aria-current=true] { box-shadow:inset 0 0 0 2px var(--g); }
+@media (min-width:1000px) {
+ .battle-board { display:flex; flex-direction:column; width:clamp(240px,22vw,330px); padding:0 10px; overflow:auto; }
+ .battle-board .players { flex:1; }
+ .rank-open { display:none; }
+}
+@media (max-width:560px) {
+ .top { flex-wrap:wrap; gap:5px; padding:7px; }
+ .top .chip,.top .timer { font-size:11px; padding:7px; }
+ .top .timer { order:4; flex:1 0 100%; text-align:center; }
+ .top .rank-open { margin-left:auto; order:3; }
+}

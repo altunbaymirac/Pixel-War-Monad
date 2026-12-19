@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { Ranking } from "../src/game/ranking";
+import { DISTRICT, DISTRICT_NAMES, DISTRICT_SIZE, baseTeam } from "../src/game/map";
+import { simulate, seedBases } from "../src/game/rules";
+import { BASES } from "../src/game/map";
+
+const d = DISTRICT_NAMES.indexOf("Bünyan");
+const list = Array.from(DISTRICT.keys()).filter(c => DISTRICT[c] === d + 1 && !baseTeam(c));
+const limit = Math.ceil(DISTRICT_SIZE[d] / 4);
+const rank = new Ranking();
+const paint = (player: string, team:number, order:number, cells:number[], spawn=false) =>
+  rank.apply({ player, team, order, cells }, spawn);
+paint("a",0,1,list.slice(0,13),true);
+assert.equal(rank.rows.get("a")?.points, 0);
+paint("a",0,2,list.slice(13,limit-1));
+paint("b",0,3,[list[limit-1]]);
+assert.equal(rank.rows.get("b")?.points,11);
+assert.equal(rank.notice?.district,"Bünyan");
+paint("b",0,3,[list[limit-1]]);
+assert.equal(rank.rows.get("b")?.points,11);
+paint("c",2,4,list.slice(0,limit));
+assert.equal(rank.rows.get("c")?.points,limit*2+10);
+paint("a",0,5,list.slice(0,limit));
+assert.equal(rank.rows.get("a")?.points,limit-14+limit*2+10);
+const map = new Uint8Array(DISTRICT.length);
+seedBases(map);
+const cell = BASES[0]+3;
+map[cell] = 3;
+assert.equal(simulate(map,1,[cell],20).ink,17.46);
+console.log("Bünyan: doğma, fetih, tekrar, el değiştirme ve Erciyes maliyeti geçti");

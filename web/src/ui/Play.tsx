@@ -3,7 +3,7 @@ import { AttackManager } from "../game/attack";
 import { bordersTeam, COST_ENEMY } from "../game/rules";
 import { TEAMS } from "../game/teams";
 import { MapView, type Focus } from "./MapView";
-import { EventBox, Timer, Winner } from "./parts";
+import { EventBox, Leaderboard, PlayerBoard, Timer, Winner } from "./parts";
 import { go, useEngine, useNow, useStatus, useStore } from "./hooks";
 import { sfx, unlockAudio } from "./sound";
 
@@ -15,6 +15,7 @@ interface Toast { id: number; text: string; err?: boolean }
 export function Play() {
   const engine = useEngine();
   const store = useStore();
+  const standings = useRef<HTMLDialogElement>(null);
   const status = useStatus();
   const [mgr] = useState(() => new AttackManager(engine));
   useSyncExternalStore((cb) => mgr.subscribe(cb), () => mgr.version);
@@ -115,20 +116,24 @@ export function Play() {
     coach = touching
       ? { step: "2/2", text: "⚔️ Sınırındaki rakip renge dokun: saldır!" }
       : { step: "2/2", text: "🌍 Yayılmaya devam et: rakip renge değince ona dokunup saldır", expand: true };
-  } else if (done) coach = { step: "✓", text: "Hazırsın! Asker dolunca yayıl ya da saldır. En çok toprak kazanır." };
+  } else if (done) coach = { step: "✓", text: "Hazırsın! Asker dolunca yayıl ya da saldır. En yüksek puan kazanır." };
 
   return (
     <div className="play" style={{ "--c": t.color, "--g": t.glow } as React.CSSProperties}>
       <header className="top">
         <button className="chip" onClick={() => go("/")}>{t.emoji} {t.name}</button>
         {store.round.endsAt > 0 && <Timer />}
-        <div className="chip mono">{rank}. sıra · {scores[team].score.toLocaleString("tr")} puan</div>
+        <button className="chip rank-open" aria-haspopup="dialog" onClick={() => standings.current?.showModal()}>🏆 Sıralama</button>
+        <div className="chip mono rank-summary">{rank}. sıra · {scores[team].score.toLocaleString("tr")} puan</div>
       </header>
       {status.needsGas && <div className="gas">⛽ Gas geliyor… cüzdanına test MON gönderiliyor. {status.error}</div>}
-      <main className="stage">
+      <div className="battle-layout">
+        <aside className="battle-board"><h3>Takımlar</h3><Leaderboard /></aside>
+        <main className="stage">
         <MapView store={store} interactive team={team} me={engine.address} spawnMode={!mySpawn} focus={focus}
           targets={mgr.active().map((a) => a.target)} onTap={onTap} onLongPress={onLongPress} />
         <div className="overlay-top"><EventBox /></div>
+        {mySpawn && !mgr.active().length && <div className="personal-score">Puanım · {store.ranking.rows.get(engine.address.toLowerCase())?.points ?? 0}</div>}
         {!mySpawn && (
           <div className="spawn-tip">
             <b>{spawning ? "Doğuluyor…" : "📍 Doğacağın yere dokun"}</b>
@@ -145,14 +150,21 @@ export function Play() {
           <div className="attacks">
             {mgr.active().map((a) => (
               <button key={a.id} className="atk" onClick={() => mgr.cancel(a.id)} aria-label="Durdur">
-                {a.kind === "expand" ? "🌍" : "⚔️"} {Math.max(0, a.budget - a.spent)} <span>×</span>
+                {a.kind === "expand" ? "🌍" : "⚔️"} {Math.max(0, a.budget - a.spent).toLocaleString("tr", {maximumFractionDigits:2})} <span>×</span>
               </button>
             ))}
           </div>
         )}
         <button className="home" aria-label="Doğduğum yere dön"
           onClick={() => setFocus((f) => (mySpawn ? { n: f.n + 1, cell: mySpawn.center } : { n: f.n + 1, fit: true }))}>⌂</button>
-      </main>
+        </main>
+        <aside className="battle-board"><h3>Oyuncular</h3><PlayerBoard /></aside>
+      </div>
+      <dialog className="rank-dialog" ref={standings} aria-label="Canlı sıralama">
+        <form method="dialog"><strong>Canlı sıralama</strong><button className="chip">Kapat ×</button></form>
+        <h3>Takımlar</h3><Leaderboard />
+        <h3>Oyuncular</h3><PlayerBoard />
+      </dialog>
       <footer className={`bar ${mySpawn ? "" : "off"}`}>
         <Troops share={share} setShare={setShare} reserved={mgr.reserved()} team={team} />
         <button className={`expand ${coach?.expand ? "pulse" : ""}`} onClick={onExpand} disabled={!mySpawn}>🌍 Yayıl</button>

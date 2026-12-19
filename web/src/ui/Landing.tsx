@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { TEAMS } from "../game/teams";
+import { PASSIVES, TEAMS } from "../game/teams";
 import { PLAYABLE } from "../game/map";
 import { MapView } from "./MapView";
 import { Logo, NetBadge } from "./parts";
@@ -43,7 +43,7 @@ export function Landing() {
         <Logo size="lg" />
         <p className="lede">
           <b>Takımını seç, Kayseri'yi boya.</b><br />
-          Tur sonunda en çok toprağı tutan takım kazanır. Her hamle Monad'da bir işlem.
+          İlçeleri ele geçir, takımına puan kazandır. En yüksek skoru alan takım kazanır.
         </p>
         <label className="name">
           <span>Takma adın</span>
@@ -59,7 +59,8 @@ export function Landing() {
                 <span className="t-emoji">{t.emoji}</span>
                 <span className="t-name">{t.name}</span>
                 <span className="t-slogan">{t.slogan}</span>
-                <span className="t-stat">%{((s.cells / PLAYABLE) * 100).toFixed(1)} · {s.districts.length} ilçe</span>
+                <span className="perk"><b>{PASSIVES[t.id].title}</b>{PASSIVES[t.id].text}</span>
+                <span className="t-stat">{[...store.ranking.rows.values()].filter(r => r.team === t.id).length} oyuncu · %{((s.cells / PLAYABLE) * 100).toFixed(1)} · {s.districts.length} ilçe</span>
                 <span className="t-cta">{off ? "Bu tur kilitli" : busy === t.id ? "Katılıyor…" : engine.team === t.id ? "Devam et →" : "Katıl →"}</span>
               </button>
             );
@@ -85,10 +86,12 @@ export function HowTo() {
         <li><b>Takımını seç.</b> 🥩 Pastırma, 🥟 Mantı, 🏔️ Erciyes ya da 🫓 Yağlama. Bir turda takım değiştiremezsin.</li>
         <li><b>Doğ.</b> Haritada boş bir yere dokun: orada 13 piksellik bir toprağın olur.</li>
         <li><b>🌍 Yayıl.</b> Etrafındaki boş yerleri al. Sadece kendi toprağına bitişik yerleri alabilirsin.</li>
-        <li><b>⚔️ Saldır.</b> Sınırındaki rakip renge dokun: askerlerin sınırdan hedefe doğru ilerler. Boş piksel 1, rakip piksel 2 asker.</li>
-        <li><b>Asker 🪖</b> 40'la başlar, saniyede 4 dolar. Toprağın büyüdükçe depo ve dolum hızı artar. − ve + ile ne kadarını göndereceğini seç.</li>
+        <li><b>⚔️ Saldır.</b> Sınırındaki rakip renge dokun: askerlerin sınırdan hedefe doğru ilerler. Boş piksel 1, Erciyes 2,54, diğer rakipler 2 asker.</li>
+        <li><b>Asker 🪖</b> Temel kapasite 40, üretim saniyede 4 asker. Toprağın büyüdükçe depo ve dolum hızı artar. − ve + ile ne kadarını göndereceğini seç.</li>
         <li><b>🚩 Hedefler.</b> Her 45 saniyede bir ilçe ya da simge nokta hedef olur; 30 saniye sonunda onu tutan takım bonus alır.</li>
-        <li><b>Puan:</b> piksel başına 1, ilçe hakimiyeti +40, simge noktalar ve hedef bonusları.</li>
+        {TEAMS.map(t => <li key={t.id}><b style={{color:t.glow}}>{t.name}</b> · {PASSIVES[t.id].text}</li>)}
+        <li><b>Bireysel puan</b> · Boş piksel +1, rakip piksel +2, ilçeyi kazandıran hamle +10. Doğma ücretsiz ve puansız.</li>
+        <li><b>Takım puanı:</b> piksel başına 1, ilçe hakimiyeti +40 (ilçenin en az %25’i ve tek başına liderlik), simge noktalar ve hedef bonusları.</li>
         <li><b>Basılı tut 📍:</b> takım arkadaşlarına "buraya gel" sinyali. Sürükle: kaydır, iki parmak: yakınlaştır.</li>
       </ol>
       <p className="muted">Cüzdan kurmana gerek yok: tarayıcında geçici bir cüzdan açılır, gas otomatik gelir.</p>

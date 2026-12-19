@@ -5,7 +5,7 @@ const env = import.meta.env;
 
 export const CHAIN = {
   address: (env.VITE_PIXELWAR_ADDRESS as `0x${string}` | undefined) || undefined,
-  rpc: (env.VITE_RPC_URL as string | undefined) || "https://testnet-rpc.monad.xyz",
+  rpc: env.DEV && env.VITE_CHAIN_ID === "31337" && env.VITE_RPC_URL === "http://127.0.0.1:8545" ? location.origin + "/local-rpc" : (env.VITE_RPC_URL as string | undefined) || "https://testnet-rpc.monad.xyz",
   chainId: Number(env.VITE_CHAIN_ID || 10143),
   explorer: (env.VITE_EXPLORER as string | undefined) || "https://testnet.monadexplorer.com",
 };

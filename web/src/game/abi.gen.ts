@@ -559,6 +559,19 @@ export const PIXELWAR_ABI = [
   },
   {
     "inputs": [],
+    "name": "INK_UNIT",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "MAX_AGENTS",
     "outputs": [
       {
@@ -1072,6 +1085,11 @@ export const PIXELWAR_ABI = [
         "type": "uint16"
       },
       {
+        "internalType": "uint8",
+        "name": "emptyCount",
+        "type": "uint8"
+      },
+      {
         "internalType": "uint32",
         "name": "ink",
         "type": "uint32"
@@ -1119,6 +1137,19 @@ export const PIXELWAR_ABI = [
         "internalType": "uint32",
         "name": "",
         "type": "uint32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "roundStartBlock",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",

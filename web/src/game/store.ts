@@ -2,7 +2,8 @@
  * Oyunun istemci tarafı durumu: harita, oyuncular, akış, istatistikler.
  * Motorlar (simülasyon ya da zincir) olayları buraya uygular; arayüz buradan okur.
  */
-import { BASES, CELLS, DISTRICT, DISTRICT_NAMES, DISTRICT_SIZE, LANDMARKS, baseTeam } from "./map";
+import { Ranking, districtOwner } from "./ranking";
+import { BASES, CELLS, DISTRICT, DISTRICT_NAMES, LANDMARKS, baseTeam } from "./map";
 import { INK_BASE, inkCap, seedBases } from "./rules";
 import { activeEvent, eventHolder, lastFinished } from "./events";
 
@@ -24,6 +25,8 @@ export interface TeamScore { team: number; cells: number; districts: number[]; l
 const DISTRICT_BONUS = 40;
 
 export class GameStore {
+  ranking = new Ranking();
+  emptyCount = 0;
   cells = new Uint8Array(CELLS);
   private stamps = new Float64Array(CELLS);
   version = 0;
@@ -81,7 +84,7 @@ export class GameStore {
 
   /** Benim şu anki askerim (zincirdekiyle aynı formül, istemcide tahmin) */
   inkNow(team: number) {
-    const cap = inkCap(this.teamCells(team));
+    const cap = inkCap(this.teamCells(team), team);
     const ink = Math.min(cap.max, this.myInk.ink + ((Date.now() - this.myInk.at) / 1000) * cap.rate);
     return { ink, ...cap };
   }
@@ -147,6 +150,9 @@ export class GameStore {
     this.lockedTeam = null;
     this.final = null;
     this.painted.clear();
+    this.ranking = new Ranking();
+    this.emptyCount = 0;
+    this.txTimes = [];
     this.myInk = { ink: INK_BASE, at: Date.now() };
     this.stats = { tx: 0, cells: 0, players: new Set(), myCells: 0, myCaptures: 0 };
     this.emit();
@@ -186,9 +192,8 @@ export class GameStore {
       per[DISTRICT[c] - 1][v - 1]++;
     }
     per.forEach((n, d) => {
-      const best = Math.max(...n);
-      if (best * 4 < DISTRICT_SIZE[d] || n.filter((x) => x === best).length > 1) return;
-      out[n.indexOf(best)].districts.push(d);
+      const owner = districtOwner(n, d);
+      if (owner >= 0) out[owner].districts.push(d);
     });
     LANDMARKS.forEach((l, i) => { const v = this.cells[l.cell]; if (v) out[v - 1].landmarks.push(i); });
     for (const s of out) {
