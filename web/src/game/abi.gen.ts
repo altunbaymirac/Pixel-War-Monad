@@ -181,6 +181,11 @@ export const PIXELWAR_ABI = [
   },
   {
     "inputs": [],
+    "name": "PayFailed",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "RoundNotOver",
     "type": "error"
   },
@@ -192,6 +197,11 @@ export const PIXELWAR_ABI = [
   {
     "inputs": [],
     "name": "TooManyAgents",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "WrongFee",
     "type": "error"
   },
   {
@@ -284,6 +294,37 @@ export const PIXELWAR_ABI = [
       }
     ],
     "name": "ApprovalForAll",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "player",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint32",
+        "name": "round",
+        "type": "uint32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint8",
+        "name": "team",
+        "type": "uint8"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      }
+    ],
+    "name": "EntryPaid",
     "type": "event"
   },
   {
@@ -742,6 +783,19 @@ export const PIXELWAR_ABI = [
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "carry",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "uint16",
@@ -824,6 +878,19 @@ export const PIXELWAR_ABI = [
       }
     ],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "entryFee",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -1038,7 +1105,7 @@ export const PIXELWAR_ABI = [
     ],
     "name": "paint",
     "outputs": [],
-    "stateMutability": "nonpayable",
+    "stateMutability": "payable",
     "type": "function"
   },
   {
@@ -1098,6 +1165,54 @@ export const PIXELWAR_ABI = [
         "internalType": "uint64",
         "name": "at",
         "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint32",
+        "name": "",
+        "type": "uint32"
+      }
+    ],
+    "name": "pot",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint32",
+        "name": "r",
+        "type": "uint32"
+      }
+    ],
+    "name": "prizeOf",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "total",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "perWinner",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint32[4]",
+        "name": "teams",
+        "type": "uint32[4]"
       }
     ],
     "stateMutability": "view",
@@ -1245,6 +1360,19 @@ export const PIXELWAR_ABI = [
   {
     "inputs": [
       {
+        "internalType": "uint256",
+        "name": "fee",
+        "type": "uint256"
+      }
+    ],
+    "name": "setEntryFee",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "address",
         "name": "h",
         "type": "address"
@@ -1296,7 +1424,7 @@ export const PIXELWAR_ABI = [
     ],
     "name": "spawn",
     "outputs": [],
-    "stateMutability": "nonpayable",
+    "stateMutability": "payable",
     "type": "function"
   },
   {
@@ -1473,6 +1601,11 @@ export const PIXELWAR_ABI = [
         "internalType": "uint32",
         "name": "players",
         "type": "uint32"
+      },
+      {
+        "internalType": "uint96",
+        "name": "prize",
+        "type": "uint96"
       }
     ],
     "stateMutability": "view",

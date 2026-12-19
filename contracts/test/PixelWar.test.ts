@@ -9,12 +9,14 @@ const mask = map.mask.map((h) => BigInt(h));
 const playable = (c: number) => ((mask[c >> 8] >> BigInt(c & 255)) & 1n) === 1n;
 const xy = (c: number) => [c % N, Math.floor(c / N)] as const;
 
-async function deploy() {
-  const [host, alice, bob] = await hre.viem.getWalletClients();
+async function deploy(fee = 0n) {
+  const [host, alice, bob, carol] = await hre.viem.getWalletClients();
   const pw = await hre.viem.deployContract("PixelWar", [mask as never, map.bases as never]);
   const pub = await hre.viem.getPublicClient();
   const send = async (p: Promise<`0x${string}`>) => pub.waitForTransactionReceipt({ hash: await p });
-  return { pw, pub, host, alice, bob, send };
+  // Oyun kuralı testleri ücretsiz turda koşar; ücret kendi testinde
+  await send(pw.write.setEntryFee([fee]));
+  return { pw, pub, host, alice, bob, carol, send };
 }
 
 const inBase = (c: number) => map.bases.some((b) => Math.abs(xy(b)[0] - xy(c)[0]) <= 2 && Math.abs(xy(b)[1] - xy(c)[1]) <= 2);
@@ -170,6 +172,54 @@ describe("PixelWar", () => {
     expect(meta.attributes[2].value).to.equal(3);
     expect(Buffer.from(meta.image.split(",")[1], "base64").toString()).to.contain("Tur 2 kazanani");
     void pub;
+  });
+
+
+  it("giriş ücreti: ilk hamlede ödenir, havuz kazanan takıma bölünür, kupa ile ödenir; kazanan yoksa devreder", async () => {
+    const fee = 10n ** 16n;
+    const { pw, pub, alice, bob, carol, send } = await deploy(fee);
+    expect(await pw.read.entryFee()).to.equal(fee);
+    await expect(pw.write.setEntryFee([0n], { account: alice.account })).to.be.rejectedWith("NotHost");
+    await send(pw.write.startRound([30n]));
+    const r = await pw.read.round();
+    const a = emptySpot(), b = emptySpot([a]);
+    await expect(pw.write.spawn([1, a], { account: alice.account })).to.be.rejectedWith("WrongFee");
+    await expect(pw.write.paint([1, lineFrom(map.bases[1], 2)], { account: alice.account })).to.be.rejectedWith("WrongFee");
+    await send(pw.write.spawn([1, a], { account: alice.account, value: fee }));
+    // ikinci hamle ücretsiz, ücret gönderirse reddedilir
+    await expect(pw.write.paint([1, lineFrom(map.bases[1], 2)], { account: alice.account, value: fee })).to.be.rejectedWith("WrongFee");
+    await send(pw.write.paint([1, lineFrom(map.bases[1], 2)], { account: alice.account }));
+    await send(pw.write.spawn([1, b], { account: bob.account, value: fee }));
+    await send(pw.write.paint([0, lineFrom(map.bases[0], 2)], { account: carol.account, value: fee }));
+    const [total, , teams] = await pw.read.prizeOf([r]);
+    expect(total).to.equal(3n * fee);
+    expect(teams[1]).to.equal(2);
+    expect(teams[0]).to.equal(1);
+    expect(await pub.getBalance({ address: pw.address })).to.equal(3n * fee);
+    await hre.network.provider.send("evm_increaseTime", [31]);
+    await hre.network.provider.send("evm_mine");
+    await send(pw.write.finalize([r, 1]));
+    const per = (3n * fee) / 2n;
+    expect((await pw.read.prizeOf([r]))[1]).to.equal(per);
+    const before = await pub.getBalance({ address: alice.account.address });
+    const rc = await send(pw.write.claimTrophy({ account: alice.account }));
+    const after = await pub.getBalance({ address: alice.account.address });
+    expect(after - before + rc.gasUsed * rc.effectiveGasPrice).to.equal(per);
+    await send(pw.write.claimTrophy({ account: bob.account }));
+    await expect(pw.write.claimTrophy({ account: carol.account })).to.be.rejectedWith("NotWinner");
+    expect(await pub.getBalance({ address: pw.address })).to.equal(3n * fee - 2n * per);
+    const meta = JSON.parse(Buffer.from((await pw.read.tokenURI([1n])).split(",")[1], "base64").toString());
+    expect(meta.attributes[3].value).to.equal("0.0150");
+    // kazanan takımda insan yok: havuz sonraki tura devreder
+    await send(pw.write.startRound([30n]));
+    const r2 = await pw.read.round();
+    await send(pw.write.spawn([0, a], { account: carol.account, value: fee }));
+    await hre.network.provider.send("evm_increaseTime", [31]);
+    await hre.network.provider.send("evm_mine");
+    await send(pw.write.finalize([r2, 3]));
+    expect(await pw.read.carry()).to.equal(fee);
+    await send(pw.write.startRound([30n]));
+    expect(await pw.read.pot([r2 + 1])).to.equal(fee);
   });
 
   it("ajanlar: strateji kontratı takım adına üsten yürür, kurallara uyar; hatalı strateji oyunu bozmaz", async () => {

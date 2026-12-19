@@ -54,6 +54,7 @@ contract PixelWar is ERC721 {
         uint8 team;
         uint32 cells; // takımın tur sonundaki toprağı
         uint32 players; // turdaki oyuncu sayısı
+        uint96 prize; // kazanan oyuncu başına havuzdan düşen pay (wei)
     }
 
     /// tur => kazanan takım + 1 (0 = henüz ilan edilmedi)
@@ -62,6 +63,14 @@ contract PixelWar is ERC721 {
     mapping(uint32 => mapping(address => bool)) public claimed;
     mapping(uint256 => Trophy) public trophies;
     uint256 public totalSupply;
+
+    // ------------------------------------------------------------ giriş ücreti ve ödül havuzu
+    /// Turda ilk doğuşta ödenir; tamamı tur havuzuna girer. Havuz kazanan takımın oyuncularına eşit bölünür,
+    /// payı kupa basılırken ödenir. Kazanan takımda insan oyuncu yoksa havuz bir sonraki tura devreder.
+    uint256 public entryFee = 0.01 ether;
+    mapping(uint32 => uint256) public pot;
+    mapping(uint32 => uint32[4]) private entrants;
+    uint256 public carry;
 
     // ------------------------------------------------------------ ajanlar
     /// Herkes bir strateji kontratı yazıp bir takıma ajan olarak bağlayabilir.
@@ -105,6 +114,9 @@ contract PixelWar is ERC721 {
     error AlreadyClaimed();
     error BadAgent();
     error TooManyAgents();
+    error WrongFee();
+    error PayFailed();
+    event EntryPaid(address indexed player, uint32 indexed round, uint8 team, uint256 amount);
 
     constructor(uint256[64] memory mask_, uint16[4] memory bases_) ERC721("Kayseri Pixel War Kupasi", "PWKUPA") {
         host = msg.sender;
@@ -124,6 +136,8 @@ contract PixelWar is ERC721 {
         delete teamCells;
         roundPlayers = 0;
         roundStartBlock = block.number;
+        pot[round] = carry;
+        carry = 0;
         emit RoundStarted(round, roundEnd);
     }
 
@@ -135,7 +149,15 @@ contract PixelWar is ERC721 {
         if (r != round || roundEnd == 0 || block.timestamp < roundEnd) revert RoundNotOver();
         if (winnerOf[r] != 0) revert AlreadyFinal();
         winnerOf[r] = team + 1;
-        finals[r] = Trophy({round: r, team: team, cells: teamCells[team], players: roundPlayers});
+        uint32 winners = entrants[r][team];
+        uint256 share;
+        if (winners == 0) {
+            carry += pot[r];
+            pot[r] = 0;
+        } else {
+            share = pot[r] / winners;
+        }
+        finals[r] = Trophy({round: r, team: team, cells: teamCells[team], players: roundPlayers, prize: uint96(share)});
         emit RoundFinalized(r, team, teamCells[team]);
     }
 
@@ -149,6 +171,11 @@ contract PixelWar is ERC721 {
         trophies[id] = finals[p.round];
         _mint(msg.sender, id);
         emit TrophyClaimed(msg.sender, p.round, id);
+        uint256 prize = finals[p.round].prize;
+        if (prize > 0) {
+            (bool ok,) = payable(msg.sender).call{value: prize}("");
+            if (!ok) revert PayFailed();
+        }
     }
 
     /// Görsel ve bilgiler tamamen zincirde: base64 JSON içinde SVG
@@ -165,13 +192,14 @@ contract PixelWar is ERC721 {
             '<text x="200" y="240" fill="', colors[t.team], '" font-family="monospace" font-size="40" font-weight="bold" text-anchor="middle">', names[t.team], '</text>',
             string.concat(
                 '<text x="200" y="290" fill="#fff" font-family="monospace" font-size="20" text-anchor="middle">Tur ', uint256(t.round).toString(), ' kazanani</text>',
-                '<text x="200" y="330" fill="#8f86b3" font-family="monospace" font-size="16" text-anchor="middle">', uint256(t.cells).toString(), ' piksel / ', uint256(t.players).toString(), ' oyuncu / Monad</text></svg>'
+                '<text x="200" y="330" fill="#8f86b3" font-family="monospace" font-size="16" text-anchor="middle">', uint256(t.cells).toString(), ' piksel / ', uint256(t.players).toString(), ' oyuncu / Monad</text>',
+                '<text x="200" y="360" fill="#ffd877" font-family="monospace" font-size="16" text-anchor="middle">Odul: ', _mon(t.prize), ' MON</text></svg>'
             )
         );
         string memory json = string.concat(
             '{"name":"Kayseri Pixel War Kupasi #', id.toString(), '","description":"Monad Blitz Kayseri: turu kazanan takimin oyuncusuna verilir.","attributes":[',
             '{"trait_type":"Takim","value":"', names[t.team], '"},{"trait_type":"Tur","value":', uint256(t.round).toString(),
-            '},{"trait_type":"Piksel","value":', uint256(t.cells).toString(), '}],"image":"data:image/svg+xml;base64,', Base64.encode(bytes(svg)), '"}'
+            '},{"trait_type":"Piksel","value":', uint256(t.cells).toString(), '},{"trait_type":"Odul (MON)","value":"', _mon(t.prize), '"}],"image":"data:image/svg+xml;base64,', Base64.encode(bytes(svg)), '"}'
         );
         return string.concat("data:application/json;base64,", Base64.encode(bytes(json)));
     }
@@ -289,6 +317,20 @@ contract PixelWar is ERC721 {
         return c - 1;
     }
 
+    /// Host giriş ücretini değiştirir (0 = ücretsiz). Başlamış turda girenleri etkilemez.
+    function setEntryFee(uint256 fee) external {
+        if (msg.sender != host) revert NotHost();
+        entryFee = fee;
+    }
+
+    /// Kazanan oyuncu başına havuz payı (tur ilan edilmeden önce anlık tahmin)
+    function prizeOf(uint32 r) external view returns (uint256 total, uint256 perWinner, uint32[4] memory teams) {
+        teams = entrants[r];
+        total = pot[r];
+        uint8 w = winnerOf[r];
+        perWinner = w == 0 ? 0 : finals[r].prize;
+    }
+
     function setHost(address h) external {
         if (msg.sender != host) revert NotHost();
         host = h;
@@ -297,7 +339,7 @@ contract PixelWar is ERC721 {
     // ------------------------------------------------------------ oyuncu
 
     /// Turda bir kez: boş bir yere 13 hücrelik elmas toprak (bedava)
-    function spawn(uint8 team, uint16 center) external {
+    function spawn(uint8 team, uint16 center) external payable {
         Player memory p = _enter(team);
         if (p.spawn1 != 0) revert AlreadySpawned();
         if (center >= CELLS || !_playable(center) || _baseTeam(center) != 0) revert BadCell();
@@ -331,7 +373,7 @@ contract PixelWar is ERC721 {
     }
 
     /// Hücreleri sırayla boyar. Kural dışı ya da asker yetmeyen hücre atlanır, işlem geri dönmez.
-    function paint(uint8 team, uint16[] calldata list) external {
+    function paint(uint8 team, uint16[] calldata list) external payable {
         if (list.length == 0 || list.length > MAX_BATCH) revert BadBatch();
         Player memory p = _enter(team);
         uint8 t1 = team + 1;
@@ -442,8 +484,15 @@ contract PixelWar is ERC721 {
             (uint256 max,) = inkCap(team);
             p = Player({emptyCount: 0, round: round, team1: team + 1, spawn1: 0, ink: uint32(max), at: uint64(block.timestamp)});
             roundPlayers += 1;
-        } else if (p.team1 != team + 1) {
-            revert WrongTeam();
+            if (msg.value != entryFee) revert WrongFee();
+            if (msg.value > 0) {
+                pot[round] += msg.value;
+                emit EntryPaid(msg.sender, round, team, msg.value);
+            }
+            entrants[round][team] += 1;
+        } else {
+            if (msg.value != 0) revert WrongFee();
+            if (p.team1 != team + 1) revert WrongTeam();
         }
     }
 
@@ -496,6 +545,14 @@ contract PixelWar is ERC721 {
         if (c >= N && _owner(c - N, tag) == t1) return true;
         if (c + N < CELLS && _owner(c + N, tag) == t1) return true;
         return false;
+    }
+
+    /// wei -> "0.0125" biçimi (4 ondalık)
+    function _mon(uint256 wei_) internal pure returns (string memory) {
+        uint256 f = (wei_ % 1 ether) / 1e14;
+        string memory d = f.toString();
+        while (bytes(d).length < 4) d = string.concat("0", d);
+        return string.concat((wei_ / 1 ether).toString(), ".", d);
     }
 
     function _dist(uint256 a, uint256 b) internal pure returns (uint256) {
