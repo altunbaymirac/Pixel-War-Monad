@@ -71,3 +71,23 @@ export async function startRound(body: unknown, env: ServerEnv): Promise<Reply> 
   await pub.waitForTransactionReceipt({ hash });
   return { status: 200, body: { ok: true, hash } };
 }
+
+/** Biten turun kazananını zincire yazar (puan zincir dışında hesaplandığı için kazananı host ilan eder) */
+export async function finalizeRound(body: unknown, env: ServerEnv): Promise<Reply> {
+  const { round, winner, token } = (body ?? {}) as { round?: number; winner?: number; token?: string };
+  if (env.ADMIN_TOKEN && token !== env.ADMIN_TOKEN) return { status: 401, body: { error: "Yanlış yönetici parolası" } };
+  const key = env.HOST_PRIVATE_KEY || env.SPONSOR_PRIVATE_KEY;
+  if (!key || !env.VITE_PIXELWAR_ADDRESS) return { status: 503, body: { error: "Host anahtarı ya da kontrat adresi yok" } };
+  const w = Number(winner);
+  if (!Number.isInteger(w) || w < 0 || w > 3) return { status: 400, body: { error: "Geçersiz takım" } };
+  const { pub, wallet, account, chain } = clients(env, key);
+  const address = env.VITE_PIXELWAR_ADDRESS as Hex;
+  const read = <T>(functionName: string, args: unknown[] = []) =>
+    pub.readContract({ address, abi: PIXELWAR_ABI, functionName: functionName as never, args: args as never }) as Promise<T>;
+  const [r, end] = await Promise.all([read<number>("round"), read<bigint>("roundEnd")]);
+  if (Number(round) !== Number(r) || !end || BigInt(Math.floor(Date.now() / 1000)) < end) return { status: 409, body: { error: "Tur henüz bitmedi" } };
+  if (await read<number>("winnerOf", [r])) return { status: 200, body: { ok: true, skipped: true } };
+  const hash = await serial(() => wallet.writeContract({ address, abi: PIXELWAR_ABI, functionName: "finalize", args: [r, w], account, chain, gas: 110_000n }));
+  await pub.waitForTransactionReceipt({ hash });
+  return { status: 200, body: { ok: true, hash } };
+}

@@ -1,10 +1,10 @@
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
-import { fund, startRound, type ServerEnv } from "./server/handlers";
+import { finalizeRound, fund, startRound, type ServerEnv } from "./server/handlers";
 
 /** Geliştirmede /api uçlarını Vite içinde çalıştırır (Vercel'de api/*.ts aynı işi görür) */
 function api(env: ServerEnv): Plugin {
-  const routes = { "/api/fund": fund, "/api/round": startRound };
+  const routes = { "/api/fund": fund, "/api/round": startRound, "/api/finalize": finalizeRound };
   return {
     name: "pixelwar-api",
     configureServer(server) {

@@ -212,3 +212,8 @@ a { color: var(--monad2); }
   .screen { grid-template-columns: 1fr; height: auto; }
   .screen-map { height: 70vh; }
 }
+
+/* kupa NFT notu (kazanan kartı) */
+.w-trophy { margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--c) 18%, transparent); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); font-weight: 700; font-size: 15px; color: #fff; text-decoration: none; display: inline-block; }
+.w-trophy.dim { opacity: .75; font-weight: 500; }
+.w-trophy.done { animation: rowflash 1.2s ease-out 2; }

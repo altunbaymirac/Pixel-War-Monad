@@ -3,6 +3,7 @@ import QRCode from "qrcode";
 import { TEAMS } from "../game/teams";
 import { DISTRICT_NAMES, LANDMARKS } from "../game/map";
 import { eventHolder, nextEvent } from "../game/events";
+import { CHAIN } from "../game/config";
 import { fmtTime, useEngine, useNow, useStore } from "./hooks";
 
 export function Logo({ size = "md" }: { size?: "md" | "lg" }) {
@@ -143,6 +144,26 @@ export function JoinQR({ size = 150 }: { size?: number }) {
 }
 
 /** Tur bitince kazanan */
+/** Kupa NFT'si: ilan edildi mi, benimki basıldı mı */
+function TrophyNote() {
+  const store = useStore();
+  const engine = useEngine();
+  const f = store.final?.round === store.round.id ? store.final : null;
+  const mine = store.trophy;
+  if (mine?.state === "done" && mine.id) {
+    return (
+      <a className="w-trophy done" href={`${CHAIN.explorer}/address/${CHAIN.address}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+        🏆 Kupa NFT #{mine.id} cüzdanında ↗
+      </a>
+    );
+  }
+  if (mine?.state === "minting") return <div className="w-trophy">🏆 Kupa NFT'n zincirde basılıyor…</div>;
+  if (mine?.state === "error") return <div className="w-trophy">Kupa basılamadı, sayfayı yenileyince tekrar denenir</div>;
+  if (!f) return <div className="w-trophy dim">🏆 Kazanan ilan edilince takımın her oyuncusuna kupa NFT'si</div>;
+  const iWon = engine.team === f.team && store.lockedTeam === f.team;
+  return <div className="w-trophy">🏆 Kupa NFT'leri {TEAMS[f.team].name} oyuncularına{iWon ? " · seninki geliyor" : ""}</div>;
+}
+
 export function Winner({ onClose }: { onClose: () => void }) {
   const store = useStore();
   const now = useNow(500);
@@ -157,6 +178,7 @@ export function Winner({ onClose }: { onClose: () => void }) {
         <div className="w-emoji">{t.emoji}</div>
         <div className="w-name">{t.name}</div>
         <div className="w-meta">{s.score.toLocaleString("tr")} puan · {s.districts.map((d) => DISTRICT_NAMES[d]).join(", ") || "ilçe yok"}</div>
+        <TrophyNote />
         <small>kapatmak için dokun</small>
       </div>
     </div>

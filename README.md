@@ -9,7 +9,13 @@ Kayseri'nin 16 ilçesi 128×128 piksellik bir haritada. Dört takım (🥩 Past�
 ## Canlı
 
 - Oyun: https://kayseri-pixel-war.vercel.app (projeksiyon: `/#/screen`)
-- Kontrat (Monad testnet, chain 10143): [`0x56262076a5a14e88acf6e862727e345820eba67c`](https://testnet.monadexplorer.com/address/0x56262076a5a14e88acf6e862727e345820eba67c)
+- Kontrat (Monad testnet, chain 10143): [`0x119ffda0bd7fd150a99d98a9d8ce865378065616`](https://testnet.monadexplorer.com/address/0x119ffda0bd7fd150a99d98a9d8ce865378065616)
+
+## Kupa NFT'si
+
+Süreli bir tur bitince host kazanan takımı kontrata yazar (`finalize`). Kontrat bunu sadece süresi bitmiş tura ve bir kez kabul eder. O turda kazanan takımda oynayan her oyuncunun istemcisi kupasını kendisi basar (`claimTrophy`, ERC-721). Kupanın görseli ve bilgileri (takım, tur, piksel, oyuncu sayısı) tamamen zincirde üretilir; `tokenURI` base64 JSON içinde SVG döner.
+
+Dürüst not: puan (ilçe, simge ve canlı hedef bonusları) zincir dışında, istemcide hesaplandığı için kazananı host ilan eder. Toprak sayıları (`teamCells`) zincirdedir ve kupaya yazılır; puanın tamamını zincire taşımak bir sonraki adım.
 
 ## Nasıl oynanır
 1. QR'ı tara, takımını seç. Takma ad otomatik gelir, istersen değiştir.

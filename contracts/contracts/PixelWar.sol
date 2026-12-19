@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
+import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
+import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
+
 /// @title Kayseri Pixel War
 /// @notice 128×128 Kayseri haritasında 4 takımın toprak savaşı. Her hamle bir işlem.
 /// Kurallar istemcideki web/src/game/rules.ts ile birebir aynıdır.
-contract PixelWar {
+/// Tur bitince kazanan takımın her oyuncusu zincirde üretilen bir kupa NFT'si basabilir.
+contract PixelWar is ERC721 {
+    using Strings for uint256;
     uint256 internal constant N = 128;
     uint256 internal constant CELLS = N * N;
     uint256 public constant MAX_BATCH = 32;
@@ -37,11 +43,28 @@ contract PixelWar {
     mapping(address => Player) public players;
     mapping(address => string) public nameOf;
 
+    // ------------------------------------------------------------ kupa (NFT)
+    struct Trophy {
+        uint32 round;
+        uint8 team;
+        uint32 cells; // takımın tur sonundaki toprağı
+        uint32 players; // turdaki oyuncu sayısı
+    }
+
+    /// tur => kazanan takım + 1 (0 = henüz ilan edilmedi)
+    mapping(uint32 => uint8) public winnerOf;
+    mapping(uint32 => Trophy) private finals;
+    mapping(uint32 => mapping(address => bool)) public claimed;
+    mapping(uint256 => Trophy) public trophies;
+    uint256 public totalSupply;
+
     event Painted(address indexed player, uint8 team, uint32 indexed round, uint16[] cells);
     event Spawned(address indexed player, uint8 team, uint32 indexed round, uint16 center);
     event RoundStarted(uint32 indexed round, uint64 endsAt);
     event Named(address indexed player, string name);
     event Pinged(address indexed player, uint8 team, uint16 cell, uint8 kind);
+    event RoundFinalized(uint32 indexed round, uint8 team, uint32 cells);
+    event TrophyClaimed(address indexed player, uint32 indexed round, uint256 tokenId);
 
     error NotHost();
     error BadTeam();
@@ -53,8 +76,12 @@ contract PixelWar {
     error AlreadySpawned();
     error Occupied();
     error NotPlaying();
+    error RoundNotOver();
+    error AlreadyFinal();
+    error NotWinner();
+    error AlreadyClaimed();
 
-    constructor(uint256[64] memory mask_, uint16[4] memory bases_) {
+    constructor(uint256[64] memory mask_, uint16[4] memory bases_) ERC721("Kayseri Pixel War Kupasi", "PWKUPA") {
         host = msg.sender;
         mask = mask_;
         bases = bases_;
@@ -71,6 +98,55 @@ contract PixelWar {
         delete teamCells;
         roundPlayers = 0;
         emit RoundStarted(round, roundEnd);
+    }
+
+    /// Süresi biten turun kazananını ilan eder. Puan (ilçe, simge ve hedef bonusları) zincir dışında
+    /// hesaplandığı için kazananı host yazar; kontrat sadece biten tura ve bir kez izin verir.
+    function finalize(uint32 r, uint8 team) external {
+        if (msg.sender != host) revert NotHost();
+        if (team >= 4) revert BadTeam();
+        if (r != round || roundEnd == 0 || block.timestamp < roundEnd) revert RoundNotOver();
+        if (winnerOf[r] != 0) revert AlreadyFinal();
+        winnerOf[r] = team + 1;
+        finals[r] = Trophy({round: r, team: team, cells: teamCells[team], players: roundPlayers});
+        emit RoundFinalized(r, team, teamCells[team]);
+    }
+
+    /// Kazanan takımda oynadıysan kupanı bas (tur başına bir kez). Yeni turda oynamaya başlamadan önce çağrılmalı.
+    function claimTrophy() external returns (uint256 id) {
+        Player memory p = players[msg.sender];
+        if (p.round == 0 || winnerOf[p.round] == 0 || winnerOf[p.round] != p.team1) revert NotWinner();
+        if (claimed[p.round][msg.sender]) revert AlreadyClaimed();
+        claimed[p.round][msg.sender] = true;
+        id = ++totalSupply;
+        trophies[id] = finals[p.round];
+        _mint(msg.sender, id);
+        emit TrophyClaimed(msg.sender, p.round, id);
+    }
+
+    /// Görsel ve bilgiler tamamen zincirde: base64 JSON içinde SVG
+    function tokenURI(uint256 id) public view override returns (string memory) {
+        _requireOwned(id);
+        Trophy memory t = trophies[id];
+        string[4] memory names = ["Pastirma", "Manti", "Erciyes", "Yaglama"];
+        string[4] memory colors = ["#e0464e", "#f2b632", "#3d9df2", "#38c98a"];
+        string memory svg = string.concat(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#120d24"/>',
+            '<rect x="20" y="20" width="360" height="360" rx="24" fill="none" stroke="', colors[t.team], '" stroke-width="6"/>',
+            '<text x="200" y="80" fill="#b9a8ff" font-family="monospace" font-size="20" text-anchor="middle">KAYSERI PIXEL WAR</text>',
+            '<text x="200" y="170" font-size="80" text-anchor="middle">&#127942;</text>',
+            '<text x="200" y="240" fill="', colors[t.team], '" font-family="monospace" font-size="40" font-weight="bold" text-anchor="middle">', names[t.team], '</text>',
+            string.concat(
+                '<text x="200" y="290" fill="#fff" font-family="monospace" font-size="20" text-anchor="middle">Tur ', uint256(t.round).toString(), ' kazanani</text>',
+                '<text x="200" y="330" fill="#8f86b3" font-family="monospace" font-size="16" text-anchor="middle">', uint256(t.cells).toString(), ' piksel / ', uint256(t.players).toString(), ' oyuncu / Monad</text></svg>'
+            )
+        );
+        string memory json = string.concat(
+            '{"name":"Kayseri Pixel War Kupasi #', id.toString(), '","description":"Monad Blitz Kayseri: turu kazanan takimin oyuncusuna verilir.","attributes":[',
+            '{"trait_type":"Takim","value":"', names[t.team], '"},{"trait_type":"Tur","value":', uint256(t.round).toString(),
+            '},{"trait_type":"Piksel","value":', uint256(t.cells).toString(), '}],"image":"data:image/svg+xml;base64,', Base64.encode(bytes(svg)), '"}'
+        );
+        return string.concat("data:application/json;base64,", Base64.encode(bytes(json)));
     }
 
     function setHost(address h) external {
@@ -185,7 +261,7 @@ contract PixelWar {
         }
     }
 
-    function ownerOf(uint16 cell) external view returns (uint8) {
+    function cellOwner(uint16 cell) external view returns (uint8) {
         return _owner(cell, uint8(round));
     }
 

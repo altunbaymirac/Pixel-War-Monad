@@ -23,6 +23,18 @@ export function Screen() {
     if (end && now >= end && now - end < 600) sfx.fanfare();
   }, [now, store.round.endsAt]);
 
+  // tur bitince kazananı zincire yaz (yönetici parolası bu sekmede girildiyse): kupalar dağıtılır
+  const engine = useEngine();
+  const finalized = useRef(0);
+  useEffect(() => {
+    const end = store.round.endsAt;
+    if (!end || now < end + 1500 || store.final || finalized.current === store.round.id) return;
+    const token = sessionStorage.getItem("pw-admin") ?? "";
+    if (engine.kind === "chain" && !token) return;
+    finalized.current = store.round.id;
+    engine.finalize(store.leader().team, token).catch(() => { finalized.current = 0; });
+  }, [now, store, engine]);
+
   return (
     <div className="screen" onPointerDown={unlockAudio}>
       <aside className="side">
@@ -60,13 +72,23 @@ export function Screen() {
 
 function HostPanel({ onRound }: { onRound: () => void }) {
   const engine = useEngine();
+  const store = useStore();
   const [token, setToken] = useState(() => sessionStorage.getItem("pw-admin") ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const start = async (sec: number) => {
     setBusy(true); setMsg("");
     sessionStorage.setItem("pw-admin", token);
-    try { await engine.newRound(sec, token); onRound(); setMsg("Yeni tur başladı"); } catch (e) { setMsg((e as Error).message); }
+    try {
+      // biten tur ilan edilmediyse önce ilan et, kazananlar kupalarını alsın
+      const end = store.round.endsAt;
+      if (end && Date.now() > end && !store.final) {
+        setMsg("Kazanan ilan ediliyor…");
+        await engine.finalize(store.leader().team, token).catch(() => {});
+        await new Promise((r) => setTimeout(r, 4000));
+      }
+      await engine.newRound(sec, token); onRound(); setMsg("Yeni tur başladı");
+    } catch (e) { setMsg((e as Error).message); }
     setBusy(false);
   };
   return (

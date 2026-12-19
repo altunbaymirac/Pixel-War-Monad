@@ -121,6 +121,12 @@ export class SimEngine implements Engine {
     this.store.addPing({ id: `${Date.now()}-${cell}`, player: this.address, team: this.team, cell, kind, at: Date.now() });
   }
 
+  async finalize(winner: number) {
+    if (this.store.final) return;
+    this.store.final = { round: this.store.round.id, team: winner, cells: this.store.scores()[winner].cells };
+    this.store.emit();
+  }
+
   async newRound(seconds: number) {
     this.store.reset(this.store.round.id + 1, seconds ? Date.now() + seconds * 1000 : 0);
     if (this.name) this.store.setName(this.address, this.name);

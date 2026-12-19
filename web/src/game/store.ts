@@ -36,6 +36,10 @@ export class GameStore {
   /** olay bonusları (bu tur): takım -> puan */
   eventBonus = [0, 0, 0, 0];
   private paidEvents = new Set<number>();
+  /** tur sonu ilanı (zincirde): kazanan takım */
+  final: { round: number; team: number; cells: number } | null = null;
+  /** benim kupa NFT'm */
+  trophy: { round: number; id?: number; state: "minting" | "done" | "error" } | null = null;
   /** bu turda kilitlendiğim takım */
   lockedTeam: number | null = null;
   /** benim askerim: son bilinen değer ve zamanı */
@@ -134,6 +138,7 @@ export class GameStore {
     this.eventBonus = [0, 0, 0, 0];
     this.paidEvents.clear();
     this.lockedTeam = null;
+    this.final = null;
     this.myInk = { ink: INK_BASE, at: Date.now() };
     this.stats = { tx: 0, cells: 0, players: new Set(), myCells: 0, myCaptures: 0 };
     this.emit();
@@ -160,6 +165,9 @@ export class GameStore {
   activeEvent(now = Date.now()) { return activeEvent(now); }
 
   /** Puan: hücre başına 1 + ilçe hakimiyeti + simge noktalar + olay bonusları */
+  /** puanı en yüksek takım */
+  leader(): TeamScore { return this.scores().sort((a, b) => b.score - a.score)[0]; }
+
   scores(): TeamScore[] {
     const out: TeamScore[] = [0, 1, 2, 3].map((t) => ({ team: t, cells: 0, districts: [], landmarks: [], bonus: this.eventBonus[t], score: 0 }));
     const per = DISTRICT_NAMES.map(() => [0, 0, 0, 0]);

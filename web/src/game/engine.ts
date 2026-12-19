@@ -23,6 +23,8 @@ export interface Engine {
   paint(cells: number[]): Promise<PaintResult>;
   ping(cell: number, kind: number): Promise<void>;
   newRound(seconds: number, token?: string): Promise<void>;
+  /** biten turun kazananını ilan et: kazanan takımın oyuncuları kupa NFT'si basar */
+  finalize(winner: number, token?: string): Promise<void>;
   status(): EngineStatus;
   onStatus(fn: () => void): () => void;
 }

@@ -60,8 +60,8 @@ describe("PixelWar", () => {
     map.bases.forEach((b, t) => expect(snap[b]).to.equal(t + 1));
     const outside = mask.findIndex(() => true) >= 0 ? [...Array(N * N).keys()].find((c) => !playable(c))! : 0;
     await send(pw.write.paint([0, [outside, map.bases[1]]], { account: alice.account }));
-    expect(await pw.read.ownerOf([outside])).to.equal(0);
-    expect(await pw.read.ownerOf([map.bases[1]])).to.equal(2);
+    expect(await pw.read.cellOwner([outside])).to.equal(0);
+    expect(await pw.read.cellOwner([map.bases[1]])).to.equal(2);
   });
 
   it("sadece kendi toprağına bitişik hücreyi boyar, sırayla ilerler", async () => {
@@ -71,10 +71,10 @@ describe("PixelWar", () => {
     const lone = [...Array(N * N).keys()].find((c) => playable(c) && !inBase(c) && !line.includes(c) && Math.abs(xy(c)[0] - xy(map.bases[0])[0]) > 6)!;
     // önce uzak hücre (komşu değil) atlanır, sonra hat sırayla kabul edilir
     await send(pw.write.paint([0, [lone]], { account: alice.account }));
-    expect(await pw.read.ownerOf([lone])).to.equal(0);
+    expect(await pw.read.cellOwner([lone])).to.equal(0);
     void far;
     await send(pw.write.paint([0, line], { account: alice.account }));
-    for (const c of line) expect(await pw.read.ownerOf([c])).to.equal(1);
+    for (const c of line) expect(await pw.read.cellOwner([c])).to.equal(1);
     expect(await pw.read.teamCells([0])).to.equal(line.length);
   });
 
@@ -87,7 +87,7 @@ describe("PixelWar", () => {
     expect(Number(ink)).to.be.within(8, 12);
     // Bob (Mantı) Alice'in hattına kendi toprağından ulaşamaz: komşu değil, atlanır
     await send(pw.write.paint([1, [line[0]]], { account: bob.account }));
-    expect(await pw.read.ownerOf([line[0]])).to.equal(1);
+    expect(await pw.read.cellOwner([line[0]])).to.equal(1);
     await hre.network.provider.send("evm_increaseTime", [10]);
     await hre.network.provider.send("evm_mine");
     const [ink2, max] = await pw.read.inkOf([alice.account.address]);
@@ -108,7 +108,7 @@ describe("PixelWar", () => {
     await expect(pw.write.spawn([1, map.bases[0]], { account: bob.account })).to.be.rejectedWith("BadCell");
     // elmasın ucuna bitişik hücre boyanabilir
     await send(pw.write.paint([2, [c + 3]], { account: alice.account }));
-    expect(await pw.read.ownerOf([c + 3])).to.equal(3);
+    expect(await pw.read.cellOwner([c + 3])).to.equal(3);
   });
 
   it("rakibin hücresini ele geçirir, sayaçlar el değiştirir", async () => {
@@ -117,8 +117,8 @@ describe("PixelWar", () => {
     await send(pw.write.spawn([0, c], { account: alice.account }));
     await send(pw.write.spawn([1, c + 6], { account: bob.account })); // elmaslar arası 1 hücre boşluk
     await send(pw.write.paint([1, [c + 3, c + 2]], { account: bob.account }));
-    expect(await pw.read.ownerOf([c + 3])).to.equal(2);
-    expect(await pw.read.ownerOf([c + 2])).to.equal(2);
+    expect(await pw.read.cellOwner([c + 3])).to.equal(2);
+    expect(await pw.read.cellOwner([c + 2])).to.equal(2);
     expect(await pw.read.teamCells([0])).to.equal(12);
     expect(await pw.read.teamCells([1])).to.equal(15);
   });
@@ -129,7 +129,7 @@ describe("PixelWar", () => {
     await send(pw.write.paint([0, line], { account: alice.account }));
     await expect(pw.write.paint([1, lineFrom(map.bases[1], 1)], { account: alice.account })).to.be.rejectedWith("WrongTeam");
     await send(pw.write.startRound([0n]));
-    expect(await pw.read.ownerOf([line[0]])).to.equal(0);
+    expect(await pw.read.cellOwner([line[0]])).to.equal(0);
     expect(await pw.read.teamCells([0])).to.equal(0);
     await send(pw.write.paint([1, lineFrom(map.bases[1], 1)], { account: alice.account }));
     expect(await pw.read.teamOf([alice.account.address])).to.equal(2);
@@ -142,6 +142,34 @@ describe("PixelWar", () => {
     await hre.network.provider.send("evm_increaseTime", [31]);
     await hre.network.provider.send("evm_mine");
     await expect(pw.write.paint([0, lineFrom(map.bases[0], 1)], { account: alice.account })).to.be.rejectedWith("RoundOver");
+  });
+
+  it("kupa: tur bitince host kazananı ilan eder, kazanan takım oyuncusu bir kez NFT basar", async () => {
+    const { pw, pub, host, alice, bob, send } = await deploy();
+    await send(pw.write.startRound([30n]));
+    const r = await pw.read.round();
+    await send(pw.write.paint([1, lineFrom(map.bases[1], 3)], { account: alice.account }));
+    await send(pw.write.paint([0, lineFrom(map.bases[0], 2)], { account: bob.account }));
+    await expect(pw.write.finalize([r, 1])).to.be.rejectedWith("RoundNotOver");
+    await hre.network.provider.send("evm_increaseTime", [31]);
+    await hre.network.provider.send("evm_mine");
+    await expect(pw.write.finalize([r, 1], { account: alice.account })).to.be.rejectedWith("NotHost");
+    await send(pw.write.finalize([r, 1]));
+    await expect(pw.write.finalize([r, 0])).to.be.rejectedWith("AlreadyFinal");
+    expect(await pw.read.winnerOf([r])).to.equal(2);
+    await expect(pw.write.claimTrophy({ account: bob.account })).to.be.rejectedWith("NotWinner");
+    await expect(pw.write.claimTrophy({ account: host.account })).to.be.rejectedWith("NotWinner");
+    await send(pw.write.claimTrophy({ account: alice.account }));
+    await expect(pw.write.claimTrophy({ account: alice.account })).to.be.rejectedWith("AlreadyClaimed");
+    expect((await pw.read.ownerOf([1n])).toLowerCase()).to.equal(alice.account.address.toLowerCase());
+    expect(await pw.read.totalSupply()).to.equal(1n);
+    const uri = await pw.read.tokenURI([1n]);
+    const meta = JSON.parse(Buffer.from(uri.split(",")[1], "base64").toString());
+    expect(meta.name).to.equal("Kayseri Pixel War Kupasi #1");
+    expect(meta.attributes[0].value).to.equal("Manti");
+    expect(meta.attributes[2].value).to.equal(3);
+    expect(Buffer.from(meta.image.split(",")[1], "base64").toString()).to.contain("Tur 2 kazanani");
+    void pub;
   });
 
   it("geçersiz takım, boş ya da büyük batch, kötü ad reddedilir", async () => {

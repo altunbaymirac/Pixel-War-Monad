@@ -90,6 +90,12 @@ export class ChainEngine implements Engine {
     this.from = head + 1n;
     if (!this.projector) await this.loadMe(Number(round));
     if (this.name) this.store.setName(this.address, this.name);
+    // biten tur ilan edildiyse göster; kupam bekliyorsa bas
+    if (end && Date.now() / 1000 > Number(end)) {
+      const w = await this.read<number>("winnerOf", [round]);
+      if (w) this.store.final = { round: Number(round), team: w - 1, cells: 0 };
+    }
+    void this.maybeClaim();
   }
 
   private async loadMe(round: number) {
@@ -155,7 +161,7 @@ export class ChainEngine implements Engine {
   }
 
   /** Gönder, onayı bekle, bizim olayımızı hemen uygula */
-  private async send(functionName: "paint" | "spawn", args: unknown[], gas: bigint) {
+  private async send(functionName: "paint" | "spawn" | "claimTrophy", args: unknown[], gas: bigint) {
     if (this.balance < MIN_GAS) { void this.checkGas(); throw new Error("Gas bekleniyor ⛽"); }
     this.pending++; this.emitStatus();
     try {
@@ -213,6 +219,34 @@ export class ChainEngine implements Engine {
     await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName: "ping", args: [cell, kind], gas: 70_000n, chain: this.chain, account: this.account }).catch(() => {});
   }
 
+  async finalize(winner: number, token?: string) {
+    const r = await fetch("/api/finalize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ round: this.store.round.id, winner, token }) });
+    if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `İlan edilemedi (${r.status})`);
+  }
+
+  /** Kazanan takımdaysam ve kupamı basmadıysam bas. Yeni turda oynamaya başlamadan önce çalışmalı. */
+  private claiming = false;
+  private async maybeClaim() {
+    if (this.projector || this.claiming) return;
+    this.claiming = true;
+    try {
+      const [pr, team1] = await this.read<readonly [number, number, number, number, bigint]>("players", [this.address]);
+      if (!pr || !team1) return;
+      const w = await this.read<number>("winnerOf", [pr]);
+      if (w !== team1) return;
+      if (await this.read<boolean>("claimed", [pr, this.address])) return;
+      this.store.trophy = { round: pr, state: "minting" };
+      this.store.emit();
+      if (this.balance < MIN_GAS) await this.checkGas();
+      for (let i = 0; i < 6 && this.balance < MIN_GAS; i++) { await new Promise((r) => setTimeout(r, 2500)); this.funding = 0; await this.checkGas(); }
+      await this.send("claimTrophy", [], 250_000n); // Monad'da ilk basım ~196k
+    } catch {
+      if (this.store.trophy?.state === "minting") { this.store.trophy = { ...this.store.trophy, state: "error" }; this.store.emit(); }
+    } finally {
+      this.claiming = false;
+    }
+  }
+
   async newRound(seconds: number, token?: string) {
     const r = await fetch("/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ duration: seconds, token }) });
     if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Tur başlatılamadı (${r.status})`);
@@ -248,6 +282,15 @@ export class ChainEngine implements Engine {
         }
         case "Spawned":
           if (Number(args.round) === this.store.round.id) this.store.addSpawn({ player: args.player as string, team: Number(args.team), center: Number(args.center) });
+          break;
+        case "RoundFinalized":
+          this.store.final = { round: Number(args.round), team: Number(args.team), cells: Number(args.cells) };
+          if (!history) void this.maybeClaim();
+          break;
+        case "TrophyClaimed":
+          if ((args.player as string).toLowerCase() === this.address.toLowerCase()) {
+            this.store.trophy = { round: Number(args.round), id: Number(args.tokenId), state: "done" };
+          }
           break;
         case "Named":
           this.store.names.set((args.player as string).toLowerCase(), args.name as string);
