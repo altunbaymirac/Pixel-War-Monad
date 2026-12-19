@@ -172,6 +172,42 @@ describe("PixelWar", () => {
     void pub;
   });
 
+  it("ajanlar: strateji kontratı takım adına üsten yürür, kurallara uyar; hatalı strateji oyunu bozmaz", async () => {
+    const { pw, pub, alice, send } = await deploy();
+    const ciftci = await hre.viem.deployContract("GreedyStrategy", [3, 0, 1, 2]);
+    const akinci = await hre.viem.deployContract("GreedyStrategy", [1, 3, 0, 2]);
+    await expect(pw.write.deployAgent([alice.account.address, 0, "EOA"])).to.be.rejectedWith("BadAgent");
+    await expect(pw.write.deployAgent([ciftci.address, 4, "x"])).to.be.rejectedWith("BadTeam");
+    for (let t = 0; t < 4; t++) await send(pw.write.deployAgent([t % 2 ? akinci.address : ciftci.address, t, `Ajan ${t}`], { account: alice.account }));
+    await send(pw.write.deployAgent([pw.address, 0, "Bozuk"])); // step fonksiyonu yok: atlanmalı
+    expect(await pw.read.agentCount()).to.equal(5n);
+    const rc = await send(pw.write.stepAgents());
+    console.log("      4+1 ajan bir adım gas:", rc.gasUsed);
+    // üssün ortasından çıkar: ilk adımlar kendi üssünde ilerler, sonra boyar (adım başına en çok 6)
+    const firsts = await Promise.all([0, 1, 2, 3].map((t) => pw.read.teamCells([t]))); console.log("      ilk adım hücreleri:", firsts.join(",")); for (const c of firsts) expect(c >= 1 && c <= 6).to.equal(true);
+    const a0 = await pw.read.agentAddress([0n]);
+    expect(await pw.read.nameOf([a0])).to.equal("Ajan 0");
+    const [, , head] = await pw.read.agents([0n]);
+    expect(await pw.read.cellOwner([head])).to.equal(1);
+    // adım başına en çok 6 hücre; ajanın askeri insanlarınkiyle aynı kuralla harcanır
+    for (let i = 0; i < 8; i++) await send(pw.write.stepAgents());
+    const c0 = await pw.read.teamCells([0]);
+    expect(c0 <= 6 * 9).to.equal(true);
+    const [ink] = await pw.read.inkOf([a0]);
+    expect(ink <= 40n).to.equal(true);
+    await hre.network.provider.send("evm_increaseTime", [5]);
+    await send(pw.write.stepAgents());
+    expect((await pw.read.teamCells([0])) > c0).to.equal(true);
+    // host kapatır; tur bitince yürümez
+    await send(pw.write.setAgentOff([0n, true]));
+    await expect(pw.write.setAgentOff([1n, true], { account: alice.account })).to.be.rejectedWith("NotHost");
+    await send(pw.write.startRound([10n]));
+    await hre.network.provider.send("evm_increaseTime", [11]);
+    await hre.network.provider.send("evm_mine");
+    await expect(pw.write.stepAgents()).to.be.rejectedWith("RoundOver");
+    void pub;
+  });
+
   it("geçersiz takım, boş ya da büyük batch, kötü ad reddedilir", async () => {
     const { pw, alice } = await deploy();
     await expect(pw.write.paint([4, [1]], { account: alice.account })).to.be.rejectedWith("BadTeam");

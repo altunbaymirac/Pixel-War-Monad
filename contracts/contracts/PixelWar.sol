@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
+import {IAgentStrategy} from "./agents/IAgentStrategy.sol";
 
 /// @title Kayseri Pixel War
 /// @notice 128×128 Kayseri haritasında 4 takımın toprak savaşı. Her hamle bir işlem.
@@ -58,6 +59,23 @@ contract PixelWar is ERC721 {
     mapping(uint256 => Trophy) public trophies;
     uint256 public totalSupply;
 
+    // ------------------------------------------------------------ ajanlar
+    /// Herkes bir strateji kontratı yazıp bir takıma ajan olarak bağlayabilir.
+    /// Ajanlar üsten yola çıkar, insanlarla aynı kurallarla (bitişiklik, asker) boyar.
+    struct Agent {
+        address strategy;
+        uint8 team;
+        uint16 head; // ajanın başı: her zaman kendi takımının hücresi
+        uint8 lastDir;
+        bool off;
+        address owner;
+    }
+
+    uint256 public constant MAX_AGENTS = 12;
+    uint256 public constant AGENT_STEPS = 6; // bir adımda en çok ilerleme
+    uint256 public constant AGENT_GAS = 40_000; // strateji çağrısı başına gas
+    Agent[] public agents;
+
     event Painted(address indexed player, uint8 team, uint32 indexed round, uint16[] cells);
     event Spawned(address indexed player, uint8 team, uint32 indexed round, uint16 center);
     event RoundStarted(uint32 indexed round, uint64 endsAt);
@@ -65,6 +83,7 @@ contract PixelWar is ERC721 {
     event Pinged(address indexed player, uint8 team, uint16 cell, uint8 kind);
     event RoundFinalized(uint32 indexed round, uint8 team, uint32 cells);
     event TrophyClaimed(address indexed player, uint32 indexed round, uint256 tokenId);
+    event AgentDeployed(uint256 indexed id, address indexed owner, address strategy, uint8 team, string name);
 
     error NotHost();
     error BadTeam();
@@ -80,6 +99,8 @@ contract PixelWar is ERC721 {
     error AlreadyFinal();
     error NotWinner();
     error AlreadyClaimed();
+    error BadAgent();
+    error TooManyAgents();
 
     constructor(uint256[64] memory mask_, uint16[4] memory bases_) ERC721("Kayseri Pixel War Kupasi", "PWKUPA") {
         host = msg.sender;
@@ -147,6 +168,119 @@ contract PixelWar is ERC721 {
             '},{"trait_type":"Piksel","value":', uint256(t.cells).toString(), '}],"image":"data:image/svg+xml;base64,', Base64.encode(bytes(svg)), '"}'
         );
         return string.concat("data:application/json;base64,", Base64.encode(bytes(json)));
+    }
+
+    /// Strateji kontratını bir takıma ajan olarak bağla (herkes çağırabilir)
+    function deployAgent(address strategy, uint8 team, string calldata name) external returns (uint256 id) {
+        if (team >= 4) revert BadTeam();
+        if (strategy.code.length == 0) revert BadAgent();
+        if (agents.length >= MAX_AGENTS) revert TooManyAgents();
+        uint256 len = bytes(name).length;
+        if (len == 0 || len > 24) revert BadName();
+        id = agents.length;
+        agents.push(Agent({strategy: strategy, team: team, head: bases[team], lastDir: 4, off: false, owner: msg.sender}));
+        address a = agentAddress(id);
+        nameOf[a] = name;
+        emit Named(a, name);
+        emit AgentDeployed(id, msg.sender, strategy, team, name);
+    }
+
+    /// Kötü davranan ajanı host durdurur
+    function setAgentOff(uint256 id, bool off) external {
+        if (msg.sender != host) revert NotHost();
+        agents[id].off = off;
+    }
+
+    function agentCount() external view returns (uint256) {
+        return agents.length;
+    }
+
+    /// Ajanın oyundaki adresi (olaylarda oyuncu olarak görünür)
+    function agentAddress(uint256 id) public pure returns (address) {
+        return address(uint160(uint256(keccak256(abi.encode("pixelwar-agent", id)))));
+    }
+
+    /// Bütün ajanları bir adım yürütür. Herkes çağırabilir; tur bitince durur.
+    function stepAgents() external {
+        if (roundEnd != 0 && block.timestamp >= roundEnd) revert RoundOver();
+        uint256 n = agents.length;
+        for (uint256 i = 0; i < n; i++) {
+            if (!agents[i].off) _stepAgent(i);
+        }
+    }
+
+    function _stepAgent(uint256 id) internal {
+        Agent memory ag = agents[id];
+        address who = agentAddress(id);
+        uint8 team = ag.team;
+        uint8 t1 = team + 1;
+        uint8 tag = uint8(round);
+        Player memory p = players[who];
+        if (p.round != round) {
+            (uint256 max,) = inkCap(team);
+            p = Player({round: round, team1: t1, spawn1: 0, ink: uint32(max), at: uint64(block.timestamp)});
+            ag.head = bases[team];
+            ag.lastDir = 4;
+        }
+        if (_owner(ag.head, tag) != t1) { ag.head = bases[team]; ag.lastDir = 4; } // başı ele geçirildiyse üsse dön
+        uint256 ink = _inkNow(p, team);
+        uint256 head = ag.head;
+        uint16[] memory got = new uint16[](AGENT_STEPS);
+        uint256 n;
+        for (uint256 k = 0; k < AGENT_STEPS; k++) {
+            uint8[4] memory around = _around(head, tag, t1);
+            uint8 dir;
+            try IAgentStrategy(ag.strategy).step{gas: AGENT_GAS}(uint16(head), team, around, ag.lastDir, uint256(keccak256(abi.encode(block.prevrandao, id, k, block.number)))) returns (uint8 d) {
+                dir = d;
+            } catch {
+                break;
+            }
+            if (dir >= 4 || around[dir] >= 254) break;
+            uint256 next = _step(head, dir);
+            uint8 prev = around[dir];
+            if (prev != t1) {
+                uint256 cost = prev == 0 ? COST_EMPTY : COST_ENEMY;
+                if (ink < cost) break;
+                ink -= cost;
+                cells[next] = (uint16(tag) << 8) | t1;
+                if (prev != 0) teamCells[prev - 1] -= 1;
+                teamCells[team] += 1;
+                got[n++] = uint16(next);
+            }
+            head = next;
+            ag.lastDir = dir;
+        }
+        assembly { mstore(got, n) }
+        p.ink = uint32(ink);
+        p.at = uint64(block.timestamp);
+        players[who] = p;
+        ag.head = uint16(head);
+        agents[id] = ag;
+        if (n > 0) emit Painted(who, team, round, got);
+    }
+
+    /// Bir hücrenin dört komşusu: 0 boş, takım+1, 254 rakip üs, 255 harita dışı
+    function _around(uint256 c, uint8 tag, uint8 t1) internal view returns (uint8[4] memory a) {
+        uint256 x = c % N;
+        a[0] = c >= N ? _cellCode(c - N, tag, t1) : 255;
+        a[1] = x < N - 1 ? _cellCode(c + 1, tag, t1) : 255;
+        a[2] = c + N < CELLS ? _cellCode(c + N, tag, t1) : 255;
+        a[3] = x > 0 ? _cellCode(c - 1, tag, t1) : 255;
+    }
+
+    function _cellCode(uint256 c, uint8 tag, uint8 t1) internal view returns (uint8) {
+        if (!_playable(c)) return 255;
+        uint8 b = _baseTeam(c);
+        if (b != 0) return b == t1 ? t1 : 254; // kendi üssü kendi toprağı, rakip üs geçilmez
+        uint16 v = cells[c];
+        return uint8(v >> 8) == tag ? uint8(v) : 0;
+    }
+
+    function _step(uint256 c, uint8 dir) internal pure returns (uint256) {
+        if (dir == 0) return c - N;
+        if (dir == 1) return c + 1;
+        if (dir == 2) return c + N;
+        return c - 1;
     }
 
     function setHost(address h) external {
