@@ -50,6 +50,18 @@ export function Screen() {
     engine.finalize(store.leader().team, token).catch(() => { finalized.current = 0; });
   }, [now, store, engine]);
 
+  // kazanan ekranda kaldıktan sonra yeni turu kendiliğinden başlat: oyun tur sonunda donmasın
+  const restarted = useRef(0);
+  useEffect(() => {
+    const end = store.round.endsAt;
+    if (!end || now < end + 25_000 || restarted.current === store.round.id) return;
+    const token = sessionStorage.getItem("pw-admin") ?? "";
+    if (engine.kind === "chain" && CHAIN.chainId !== 31337 && !token) return;
+    restarted.current = store.round.id;
+    const sec = Number(localStorage.getItem("pw-round-sec")) || 180;
+    engine.newRound(sec, token).catch(() => { restarted.current = 0; });
+  }, [now, store, engine]);
+
   return (
     <div className="screen" onPointerDown={unlockAudio}>
       <aside className="side">
@@ -99,6 +111,7 @@ function HostPanel({ onRound }: { onRound: () => void }) {
   const start = async (sec: number) => {
     setBusy(true); setMsg("");
     sessionStorage.setItem("pw-admin", token);
+    if (sec) localStorage.setItem("pw-round-sec", String(sec));
     try {
       // biten tur ilan edilmediyse önce ilan et, kazananlar kupalarını alsın
       const end = store.round.endsAt;
