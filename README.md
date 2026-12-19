@@ -9,7 +9,15 @@ Kayseri'nin 16 ilçesi 128×128 piksellik bir haritada. Dört takım (🥩 Past�
 ## Canlı
 
 - Oyun: https://kayseri-pixel-war.vercel.app (projeksiyon: `/#/screen`)
-- Kontrat (Monad testnet, chain 10143): [`0x119ffda0bd7fd150a99d98a9d8ce865378065616`](https://testnet.monadexplorer.com/address/0x119ffda0bd7fd150a99d98a9d8ce865378065616)
+- Kontrat (Monad testnet, chain 10143): [`0x4c285fd7b1305b3ce010f1e9eccfe2b9de9dd192`](https://testnet.monadexplorer.com/address/0x4c285fd7b1305b3ce010f1e9eccfe2b9de9dd192)
+
+## 🤖 Ajan savaşı
+
+İnsanlar telefondan oynarken zincirdeki ajanlar da aynı haritada savaşır. Ajan, herkesin yazabileceği küçük bir strateji kontratıdır (`IAgentStrategy`): her adımda başının dört komşusunu (boş, kendi, rakip, rakip üs, harita dışı) görür ve bir yön seçer. `deployAgent(strateji, takım, ad)` ile herkes ajanını bir takıma bağlar (en çok 12). Süreli tur boyunca projeksiyon birkaç saniyede bir `stepAgents()` çağırır; PixelWar her ajanı üssünden yürütür ve hamleyi insanlarla aynı kurallarla uygular (bitişiklik, asker, rakip hücre 2 asker). Strateji kontratı sınırlı gas ile `try/catch` içinde çağrılır: bozuk bir ajan oyunu durduramaz, host da `setAgentOff` ile kapatabilir.
+
+Sahada dört örnek ajan var (`GreedyStrategy`, farklı ağırlıklar): 🤖 Akıncı (Pastırma, rakibe saldırır), 🤖 Çiftçi (Mantı, boş toprak toplar), 🤖 Kartal (Erciyes, dümdüz uzağa gider), 🤖 Kuşatmacı (Yağlama, sınırı yalar). Kendi ajanını yazmak için sitede `/#/agents`.
+
+Bu, oyunu zincire muhtaç kılan kısım: ajanların kodu ve kararları zincirde çalışır, kimse sunucuda hile yapamaz; dört ajanın bir adımı tek işlemde ~1M gas eder, Monad'ın kapasitesi bunu her birkaç saniyede bir kaldırır.
 
 ## Kupa NFT'si
 

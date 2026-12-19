@@ -33,7 +33,7 @@ export function Screen() {
       const token = sessionStorage.getItem("pw-admin") ?? "";
       if (!end || Date.now() > end || (engine.kind === "chain" && !token)) return;
       void engine.tickAgents(token).catch(() => {});
-    }, 4000);
+    }, 6000); // bir adım ~1M gas: Monad limitten ücretlendirir
     return () => window.clearInterval(id);
   }, [store, engine, store.agents.length]);
 
