@@ -10,6 +10,11 @@ export const CHAIN = {
   explorer: (env.VITE_EXPLORER as string | undefined) || "https://testnet.monadexplorer.com",
 };
 
+/** Salonda herkes aynı IP'den gelir: bir RPC sınıra takılırsa sıradakine geç */
+export const RPCS: string[] = CHAIN.chainId === 10143
+  ? [...new Set([CHAIN.rpc, "https://rpc-testnet.monadinfra.com", "https://rpc.ankr.com/monad_testnet", "https://monad-testnet.drpc.org"])]
+  : [CHAIN.rpc];
+
 /** ?mode=sim|chain ile zorlanabilir; kontrat adresi yoksa simülasyon */
 export async function createEngine(): Promise<Engine> {
   const mode = new URLSearchParams(location.search).get("mode");

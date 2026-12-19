@@ -6,6 +6,11 @@ Kayseri'nin 16 ilçesi 128×128 piksellik bir haritada. Dört takım (🥩 Past�
 
 > Bu depo etkinlik günü sıfırdan yazıldı. Ekip fikri ve oynanışı daha önce bir prototiple denemişti; bu koddan hiçbir dosya kopyalanmadı. Harita verisi OpenStreetMap'ten gelir (ODbL).
 
+## Canlı
+
+- Oyun: https://kayseri-pixel-war.vercel.app (projeksiyon: `/#/screen`)
+- Kontrat (Monad testnet, chain 10143): [`0x56262076a5a14e88acf6e862727e345820eba67c`](https://testnet.monadexplorer.com/address/0x56262076a5a14e88acf6e862727e345820eba67c)
+
 ## Nasıl oynanır
 1. QR'ı tara, takımını seç. Takma ad otomatik gelir, istersen değiştir.
 2. **Doğ:** haritada boş bir yere dokun, orada 13 piksellik bir toprağın olur.
@@ -56,4 +61,4 @@ cd web && npm run dev                  # kontrat adresi yoksa ya da ?mode=sim il
 2. Vercel ortam değişkenleri: `VITE_PIXELWAR_ADDRESS`, `VITE_RPC_URL`, `VITE_CHAIN_ID=10143`, `SPONSOR_PRIVATE_KEY` (VITE_ öneki **yok**), `ADMIN_TOKEN`, `FUND_AMOUNT`.
 3. Projeksiyon: `/#/screen`, sağ alttaki ⚙︎ ile tur başlatılır.
 
-Monad gas'ı limitten ücretlendirdiği için istemci her işleme sıkı bir limit koyar (boyama: 120k + 30k × hücre).
+Monad gas'ı limitten ücretlendirdiği için istemci her işleme testnet'te ölçülmüş sıkı bir limit koyar (doğma 420k, boyama 80k + 32k × hücre). Salonda herkes aynı IP'den bağlandığı için okuma istekleri birden fazla herkese açık RPC arasında yedekli dağıtılır.

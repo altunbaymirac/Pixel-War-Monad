@@ -3,17 +3,17 @@
  * Durum zincirden okunur: açılışta tek çağrıyla harita, sonra olay günlükleri.
  */
 import {
-  createPublicClient, createWalletClient, defineChain, http, parseEventLogs,
+  createPublicClient, createWalletClient, defineChain, fallback, http, parseEventLogs,
   type Account, type Chain, type PublicClient, type WalletClient,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { PIXELWAR_ABI } from "./abi.gen";
-import { CHAIN } from "./config";
+import { CHAIN, RPCS } from "./config";
 import { MSG, type Engine, type EngineStatus, type PaintResult } from "./engine";
 import { GameStore } from "./store";
 import { MAX_BATCH, canSpawn, simulate } from "./rules";
 
-const MIN_GAS = 10n ** 16n; // 0.01 MON altında gas iste
+const MIN_GAS = 8n * 10n ** 16n; // 0.08 MON: en büyük tek işlem (Monad gas limitini ücretlendirir)
 const MAX_RANGE = 100n; // tek getLogs çağrısında en çok blok
 
 export class ChainEngine implements Engine {
@@ -47,7 +47,8 @@ export class ChainEngine implements Engine {
     if (!key) { key = generatePrivateKey(); localStorage.setItem("pw-burner", key); }
     this.account = privateKeyToAccount(key);
     this.address = this.account.address;
-    const transport = http(CHAIN.rpc, { batch: true });
+    // 429 alınca beklemeden yedek RPC'ye geç
+    const transport = fallback(RPCS.map((u) => http(u, { batch: true, retryCount: 0, timeout: 8_000 })), { retryCount: 2 });
     this.pub = createPublicClient({ chain: this.chain, transport }) as PublicClient;
     this.wallet = createWalletClient({ chain: this.chain, transport, account: this.account });
     this.name = localStorage.getItem("pw-name") ?? "";
@@ -63,12 +64,12 @@ export class ChainEngine implements Engine {
     await this.loadAll();
     const loop = async () => {
       await this.poll();
-      setTimeout(loop, document.hidden ? 3000 : this.projector ? 500 : 1000);
+      setTimeout(loop, document.hidden ? 4000 : this.projector ? 600 : 1500);
     };
     setTimeout(loop, 500);
     setInterval(() => this.store.settleEvents(), 1000);
     if (!this.projector) {
-      setInterval(() => void this.checkGas(), 5000);
+      setInterval(() => void this.checkGas(), 10_000);
       void this.checkGas();
     }
   }
@@ -83,8 +84,8 @@ export class ChainEngine implements Engine {
     const bytes = Uint8Array.from(snap.slice(2).match(/../g)!.map((h) => parseInt(h, 16)));
     this.store.load(bytes, Number(head) * 1e5 + 99_999);
     this.store.block = Number(head);
-    // son ~2000 bloktaki doğmalar ve adlar (işaretler ve isimler için)
-    const back = head > 2000n ? head - 2000n : 0n;
+    // son ~800 bloktaki doğmalar ve adlar (işaretler ve isimler için)
+    const back = head > 800n ? head - 800n : 0n;
     await this.scan(back, head, true);
     this.from = head + 1n;
     if (!this.projector) await this.loadMe(Number(round));
@@ -133,7 +134,7 @@ export class ChainEngine implements Engine {
     if (!this.name || this.namePushed === this.name || this.balance < MIN_GAS) return;
     this.namePushed = this.name;
     try {
-      await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName: "setName", args: [this.name.slice(0, 24)], gas: 120_000n, chain: this.chain, account: this.account });
+      await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName: "setName", args: [this.name.slice(0, 24)], gas: 70_000n, chain: this.chain, account: this.account });
     } catch { this.namePushed = ""; }
   }
 
@@ -166,7 +167,7 @@ export class ChainEngine implements Engine {
       return this.applyLogs(rc.logs, rc.blockNumber);
     } catch (e) {
       const m = (e as { shortMessage?: string }).shortMessage ?? (e as Error).message;
-      if (/insufficient|funds/i.test(m)) { this.balance = 0n; void this.checkGas(); throw new Error("Gas bitti, yenisi geliyor ⛽"); }
+      if (/insufficient|funds|invalid param/i.test(m)) { this.balance = 0n; void this.checkGas(); throw new Error("Gas bitti, yenisi geliyor ⛽"); }
       if (/WrongTeam/.test(m)) throw new Error(MSG.locked);
       if (/AlreadySpawned/.test(m)) throw new Error(MSG.spawned);
       if (/Occupied/.test(m)) throw new Error("Burası az önce doldu, başka yer seç");
@@ -181,7 +182,7 @@ export class ChainEngine implements Engine {
     if (this.team === null) throw new Error(MSG.noTeam);
     if (this.store.spawnOf(this.address)) throw new Error(MSG.spawned);
     if (!canSpawn(this.store.cells, center)) throw new Error(MSG.badSpawn);
-    const r = await this.send("spawn", [this.team, center], 600_000n);
+    const r = await this.send("spawn", [this.team, center], 420_000n);
     return { cells: r.cells, captures: 0 };
   }
 
@@ -199,7 +200,7 @@ export class ChainEngine implements Engine {
     this.store.emit();
     try {
       // sıkı gas limiti: Monad limitten ücretlendirir
-      return await this.send("paint", [team, plan.got], 120_000n + 30_000n * BigInt(plan.got.length));
+      return await this.send("paint", [team, plan.got], 80_000n + 32_000n * BigInt(plan.got.length));
     } finally {
       for (const c of plan.got) this.store.pending.delete(c);
       void this.syncInk();
@@ -209,7 +210,7 @@ export class ChainEngine implements Engine {
 
   async ping(cell: number, kind: number) {
     if (this.balance < MIN_GAS) return;
-    await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName: "ping", args: [cell, kind], gas: 80_000n, chain: this.chain, account: this.account }).catch(() => {});
+    await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName: "ping", args: [cell, kind], gas: 70_000n, chain: this.chain, account: this.account }).catch(() => {});
   }
 
   async newRound(seconds: number, token?: string) {
