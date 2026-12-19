@@ -138,6 +138,7 @@ export function Play() {
           <div className="spawn-tip">
             <b>{spawning ? "Doğuluyor…" : "📍 Doğacağın yere dokun"}</b>
             <span>Parlayan boş alanlardan birini seç</span>
+            {store.entryFee > 0 && <span className="fee">Giriş {store.entryFee.toLocaleString("tr")} MON · tamamı ödül havuzuna</span>}
           </div>
         )}
         <div className="toasts">{toasts.map((x) => <div key={x.id} className={`toast ${x.err ? "err" : ""}`}>{x.text}</div>)}</div>

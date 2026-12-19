@@ -9,7 +9,7 @@ Kayseri'nin 16 ilçesi 128×128 piksellik bir haritada. Dört takım (🥩 Past�
 ## Canlı
 
 - Oyun: https://kayseri-pixel-war.vercel.app (projeksiyon: `/#/screen`)
-- Kontrat (Monad testnet, chain 10143): [`0xb747bf717d381b2fd59540d231f7539c87b6a601`](https://testnet.monadexplorer.com/address/0xb747bf717d381b2fd59540d231f7539c87b6a601)
+- Kontrat (Monad testnet, chain 10143): [`0x7b4c3c15b7163e8391aeb7bfe15b4059ec89a51c`](https://testnet.monadexplorer.com/address/0x7b4c3c15b7163e8391aeb7bfe15b4059ec89a51c)
 
 ## 🤖 Ajan savaşı
 
@@ -24,6 +24,12 @@ Bu, oyunu zincire muhtaç kılan kısım: ajanların kodu ve kararları zincirde
 Süreli bir tur bitince host kazanan takımı kontrata yazar (`finalize`). Kontrat bunu sadece süresi bitmiş tura ve bir kez kabul eder. O turda kazanan takımda oynayan her oyuncunun istemcisi kupasını kendisi basar (`claimTrophy`, ERC-721). Kupanın görseli ve bilgileri (takım, tur, piksel, oyuncu sayısı) tamamen zincirde üretilir; `tokenURI` base64 JSON içinde SVG döner.
 
 Dürüst not: puan (ilçe, simge ve canlı hedef bonusları) zincir dışında, istemcide hesaplandığı için kazananı host ilan eder. Toprak sayıları (`teamCells`) zincirdedir ve kupaya yazılır; puanın tamamını zincire taşımak bir sonraki adım.
+
+## Giriş ücreti ve ödül havuzu
+
+Turdaki ilk hamle (`spawn` ya da `paint`) `entryFee` kadar MON ister (varsayılan 0,01 MON, host `setEntryFee` ile değiştirir). Ücretin tamamı o turun havuzuna (`pot`) girer. Host kazananı ilan edince havuz, kazanan takımda giriş ücreti ödemiş oyuncu sayısına eşit bölünür; her oyuncu payını kupa NFT'sini basarken (`claimTrophy`) alır ve pay kupanın üzerinde yazar. Kazanan takımda insan oyuncu yoksa (ör. sadece ajanlar) havuz bir sonraki tura devreder.
+
+Dürüst not: deneme ağında oyuncu cüzdanlarına gas ve giriş ücretini sponsor cüzdanı gönderiyor (`/api/fund`), yani bilet şimdilik sponsorlu. Ana ağda oyuncu kendi cüzdanından öder; kontrat iki durumda da aynı.
 
 ## Nasıl oynanır
 1. QR'ı tara, takımını seç. Takma ad otomatik gelir, istersen değiştir.

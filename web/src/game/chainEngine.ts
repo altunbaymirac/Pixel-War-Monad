@@ -101,6 +101,7 @@ export class ChainEngine implements Engine {
       this.read<bigint>("roundStartBlock"),
     ]);
     this.store.reset(Number(round), end ? Number(end) * 1000 : 0);
+    void this.loadPrize(Number(round)).catch(() => {});
     const bytes = Uint8Array.from(snap.slice(2).match(/../g)!.map((h) => parseInt(h, 16)));
     this.store.load(bytes, Number(head) * 1e5 + 99_999);
     this.store.block = Number(head);
@@ -119,13 +120,28 @@ export class ChainEngine implements Engine {
       // biten tur ilan edildiyse göster; kupam bekliyorsa bas
       if (end && Date.now() / 1000 > Number(end)) {
         const w = await this.read<number>("winnerOf", [round]);
-        if (w) { this.store.final = { round: Number(round), team: w - 1, cells: 0 }; this.store.emit(); }
+        if (w) { this.store.final = { round: Number(round), team: w - 1, cells: 0 }; this.store.emit(); void this.loadPrize(Number(round)).catch(() => {}); }
       }
       await this.maybeClaim();
     })().catch(() => {});
   }
 
   private historyEnd = -1n;
+  private fee = 0n;
+
+  /** Giriş ücreti, havuz ve (ilan edildiyse) kazanan başına pay */
+  private async loadPrize(round: number) {
+    const [fee, prize] = await Promise.all([
+      this.read<bigint>("entryFee"),
+      this.read<readonly [bigint, bigint, readonly number[]]>("prizeOf", [round]),
+    ]);
+    this.fee = fee;
+    this.store.entryFee = Number(fee) / 1e18;
+    if (round !== this.store.round.id) return;
+    this.store.pot = Number(prize[0]) / 1e18;
+    if (this.store.final && prize[1] > 0n) this.store.final = { ...this.store.final, prize: Number(prize[1]) / 1e18 };
+    this.store.emit();
+  }
 
   private applyMe(round: number, p: readonly [number, number, number, number, number, bigint]) {
     const [pr, team1, spawn1] = p;
@@ -193,21 +209,22 @@ export class ChainEngine implements Engine {
   }
 
   /** Gönder, onayı bekle, bizim olayımızı hemen uygula */
-  private async send(functionName: "paint" | "spawn" | "claimTrophy", args: unknown[], gas: bigint) {
-    if (this.balance < MIN_GAS) void this.checkGas(); // arkada doldur, bu hamleyi bekletme
-    if (this.balance < gas * MAX_FEE) throw new Error("Gas bekleniyor ⛽");
+  private async send(functionName: "paint" | "spawn" | "claimTrophy", args: unknown[], gas: bigint, value = 0n) {
+    if (this.balance < MIN_GAS + value) void this.checkGas(); // arkada doldur, bu hamleyi bekletme
+    if (this.balance < gas * MAX_FEE + value) throw new Error(value ? "Giriş ücreti için MON bekleniyor ⛽" : "Gas bekleniyor ⛽");
     this.pending++; this.emitStatus();
     try {
-      const hash = await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName, args: args as never, gas, chain: this.chain, account: this.account });
+      const hash = await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName, args: args as never, gas, value: value || undefined, chain: this.chain, account: this.account } as never);
       const rc = await this.pub.waitForTransactionReceipt({ hash, pollingInterval: 200 });
       // Monad gas limitinden ücretlendirir
-      this.balance -= gas * (rc.effectiveGasPrice ?? 0n);
+      this.balance -= gas * (rc.effectiveGasPrice ?? 0n) + (rc.status === "success" ? value : 0n);
       if (rc.status !== "success") throw new Error("İşlem reddedildi");
       return this.applyLogs(rc.logs, rc.blockNumber);
     } catch (e) {
       const m = (e as { shortMessage?: string }).shortMessage ?? (e as Error).message;
       if (/insufficient|funds|invalid param/i.test(m)) { this.balance = 0n; void this.checkGas(); throw new Error("Gas bitti, yenisi geliyor ⛽"); }
       if (/WrongTeam/.test(m)) throw new Error(MSG.locked);
+      if (/WrongFee/.test(m)) { void this.loadPrize(this.store.round.id).catch(() => {}); throw new Error("Giriş ücreti güncellendi, tekrar dokun"); }
       if (/AlreadySpawned/.test(m)) throw new Error(MSG.spawned);
       if (/Occupied/.test(m)) throw new Error("Burası az önce doldu, başka yer seç");
       if (/RoundOver/.test(m)) throw new Error(MSG.over);
@@ -221,7 +238,8 @@ export class ChainEngine implements Engine {
     if (this.team === null) throw new Error(MSG.noTeam);
     if (this.store.spawnOf(this.address)) throw new Error(MSG.spawned);
     if (!canSpawn(this.store.cells, center)) throw new Error(MSG.badSpawn);
-    const r = await this.send("spawn", [this.team, center], 420_000n);
+    // turdaki ilk hamle giriş ücretini öder (tamamı ödül havuzuna)
+    const r = await this.send("spawn", [this.team, center], 420_000n, this.store.lockedTeam === null ? this.fee : 0n);
     return { cells: r.cells, captures: 0 };
   }
 
@@ -239,7 +257,7 @@ export class ChainEngine implements Engine {
     this.store.emit();
     try {
       // sıkı gas limiti: Monad limitten ücretlendirir
-      return await this.send("paint", [team, plan.got], 80_000n + 32_000n * BigInt(plan.got.length));
+      return await this.send("paint", [team, plan.got], 80_000n + 32_000n * BigInt(plan.got.length), this.store.lockedTeam === null ? this.fee : 0n);
     } finally {
       for (const c of plan.got) this.store.pending.delete(c);
       void this.syncInk();
@@ -368,6 +386,11 @@ export class ChainEngine implements Engine {
           if (Number(args.round) !== this.store.round.id) break;
           this.store.final = { round: Number(args.round), team: Number(args.team), cells: Number(args.cells) };
           if (!history) void this.maybeClaim();
+          void this.loadPrize(Number(args.round)).catch(() => {});
+          break;
+        case "EntryPaid":
+          // geçmiş taraması havuza zaten dahil (loadPrize zincirden okudu); sadece canlı girişleri ekle
+          if (!history && Number(args.round) === this.store.round.id) this.store.pot += Number(args.amount) / 1e18;
           break;
         case "TrophyClaimed":
           if ((args.player as string).toLowerCase() === this.address.toLowerCase()) {

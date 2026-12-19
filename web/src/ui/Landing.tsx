@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PASSIVES, TEAMS } from "../game/teams";
 import { PLAYABLE } from "../game/map";
 import { MapView } from "./MapView";
-import { Logo, NetBadge } from "./parts";
+import { Logo, NetBadge, Pot } from "./parts";
 import { go, useEngine, useStore } from "./hooks";
 import { unlockAudio } from "./sound";
 
@@ -45,6 +45,7 @@ export function Landing() {
           <b>Takımını seç, Kayseri'yi boya.</b><br />
           İlçeleri ele geçir, takımına puan kazandır. En yüksek skoru alan takım kazanır.
         </p>
+        <Pot />
         <label className="name">
           <span>Takma adın</span>
           <input value={name} maxLength={24} onChange={(e) => setName(e.target.value)} placeholder="ör. Talaslı Ayşe" />

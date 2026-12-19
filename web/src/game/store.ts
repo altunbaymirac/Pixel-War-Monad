@@ -41,7 +41,10 @@ export class GameStore {
   eventBonus = [0, 0, 0, 0];
   private paidEvents = new Set<number>();
   /** tur sonu ilanı (zincirde): kazanan takım */
-  final: { round: number; team: number; cells: number } | null = null;
+  final: { round: number; team: number; cells: number; prize?: number } | null = null;
+  /** giriş ücreti ve bu turun ödül havuzu (MON) */
+  entryFee = 0;
+  pot = 0;
   /** benim kupa NFT'm */
   trophy: { round: number; id?: number; state: "minting" | "done" | "error" } | null = null;
   /** zincirdeki ajanlar (strateji kontratları) */
@@ -149,6 +152,7 @@ export class GameStore {
     this.paidEvents.clear();
     this.lockedTeam = null;
     this.final = null;
+    this.pot = 0;
     this.painted.clear();
     this.ranking = new Ranking();
     this.emptyCount = 0;

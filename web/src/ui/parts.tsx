@@ -20,6 +20,15 @@ export function NetBadge() {
   return <div className={`net net-${e.kind}`}><i />{e.label}</div>;
 }
 
+const mon = (v: number) => v.toLocaleString("tr", { maximumFractionDigits: 4 });
+
+/** Tur ödül havuzu: giriş ücretlerinin tamamı kazanan takıma bölünür */
+export function Pot() {
+  const store = useStore();
+  if (!store.entryFee && !store.pot) return null;
+  return <div className="pot">💰 Havuz <b>{mon(store.pot)} MON</b><small>giriş {mon(store.entryFee)} MON · kazanan takıma</small></div>;
+}
+
 export function Timer() {
   const store = useStore();
   const now = useNow(250);
@@ -164,7 +173,8 @@ function TrophyNote() {
   if (mine?.state === "error") return <div className="w-trophy">Kupa basılamadı, sayfayı yenileyince tekrar denenir</div>;
   if (!f) return <div className="w-trophy dim">🏆 Kazanan ilan edilince takımın her oyuncusuna kupa NFT'si</div>;
   const iWon = engine.team === f.team && store.lockedTeam === f.team;
-  return <div className="w-trophy">🏆 Kupa NFT'leri {TEAMS[f.team].name} oyuncularına{iWon ? " · seninki geliyor" : ""}</div>;
+  const prize = f.prize ? ` + kişi başı ${mon(f.prize)} MON` : "";
+  return <div className="w-trophy">🏆 Kupa NFT'leri{prize} {TEAMS[f.team].name} oyuncularına{iWon ? " · seninki geliyor" : ""}</div>;
 }
 
 export function Winner({ onClose }: { onClose: () => void }) {

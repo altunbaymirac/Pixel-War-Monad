@@ -1,7 +1,7 @@
 import { CHAIN } from "../game/config";
 import { useEffect, useRef, useState } from "react";
 import { MapView } from "./MapView";
-import { EventBox, Feed, JoinQR, Leaderboard, Logo, NetBadge, PlayerBoard, Stats, Timer, Winner } from "./parts";
+import { EventBox, Feed, JoinQR, Leaderboard, Logo, NetBadge, PlayerBoard, Pot, Stats, Timer, Winner } from "./parts";
 import { AgentList } from "./Agents";
 import { useEngine, useNow, useStore } from "./hooks";
 import { setSound, sfx, soundOn, unlockAudio } from "./sound";
@@ -55,6 +55,7 @@ export function Screen() {
       <aside className="side">
         <a href="#/" aria-label="Takım seçimine dön"><Logo /></a>
         <Timer />
+        <Pot />
         <h3>TAKIMLAR</h3>
         <Leaderboard />
         <div className="rules">

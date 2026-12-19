@@ -15,11 +15,20 @@ async function main() {
   if (!address) throw new Error("PIXELWAR ortam değişkeni gerekli");
   const pw = await hre.viem.getContractAt("PixelWar", address);
   const pub = await hre.viem.getPublicClient();
-  for (const a of AGENTS) {
-    const s = await hre.viem.deployContract("GreedyStrategy", a.w);
-    const hash = await pw.write.deployAgent([s.address, a.team, a.name]);
-    await pub.waitForTransactionReceipt({ hash });
-    console.log(`${a.name} (takım ${a.team}): strateji ${s.address}`);
+  // Yarıda kalırsa kaldığı yerden sürer: kayıtlı ajanları atlar; REUSE=0x.. ile deploy edilmiş stratejiyi kullanır
+  const retry = async <T>(f: () => Promise<T>): Promise<T> => {
+    for (let i = 0; ; i++) {
+      try { return await f(); } catch (e) { if (i >= 4) throw e; await new Promise((r) => setTimeout(r, 2500 * (i + 1))); }
+    }
+  };
+  const done = Number(await retry(() => pw.read.agentCount()));
+  for (const [i, a] of AGENTS.entries()) {
+    if (i < done) continue;
+    const reuse = i === done ? (process.env.REUSE as `0x${string}` | undefined) : undefined;
+    const strategy = reuse ?? (await retry(() => hre.viem.deployContract("GreedyStrategy", a.w))).address;
+    const hash = await retry(() => pw.write.deployAgent([strategy, a.team, a.name]));
+    await retry(() => pub.waitForTransactionReceipt({ hash }));
+    console.log(`${a.name} (takım ${a.team}): strateji ${strategy}`);
   }
   console.log("ajan sayısı:", await pw.read.agentCount());
 }
