@@ -125,8 +125,9 @@ export function MapView(props: Props) {
         const pend = store.pending.get(c);
         if (spawnMode && interactive) {
           // doğma: dolu yerler kararır, boşlar sadece hafifçe aydınlanır (takım rengi değil: sahipli sanılmasın)
+          // doğulabilir boş yerler belirgin parlar (nötr açık renk + piksel deseni: takım rengi değil, sahipli sanılmasın)
           if (v) col = [col[0] * 0.3, col[1] * 0.3, col[2] * 0.3];
-          else col = mix(col, [255, 255, 255], 0.07);
+          else if (canSpawn(cells, c)) col = mix(col, [236, 230, 255], ((c >> 7) + c) % 2 ? 0.42 : 0.3);
         } else if (pend) {
           col = mix(col, TEAMS[pend - 1].rgb, 0.6);
         } else if (my && v !== my && costOf(cells, c, my)) {

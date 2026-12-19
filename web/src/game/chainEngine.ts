@@ -13,7 +13,9 @@ import { MSG, type Engine, type EngineStatus, type PaintResult } from "./engine"
 import { GameStore } from "./store";
 import { MAX_BATCH, canSpawn, simulate, inkCap } from "./rules";
 
-const MIN_GAS = 8n * 10n ** 16n; // 0.08 MON: en büyük tek işlem (Monad gas limitini ücretlendirir)
+const MIN_GAS = 8n * 10n ** 16n; // 0.08 MON altına inince arkada dolum istenir (oyuncu beklemez)
+const LOW_GAS = 3n * 10n ** 16n; // bunun altı: en küçük hamle bile gitmez, "gas geliyor" göster
+const MAX_FEE = 130n * 10n ** 9n; // gwei üst sınırı: Monad gas limiti × ücret kadar bakiye ister
 const MAX_RANGE = 100n; // tek getLogs çağrısında en çok blok
 
 /** UTF-8 bayt sınırına göre kırp (kontrat adı en çok 24 bayt) */
@@ -145,7 +147,7 @@ export class ChainEngine implements Engine {
     this.store.myInk = { ink: Number(ink) / 100, at: Date.now() };
   }
 
-  status(): EngineStatus { return { pending: this.pending, error: this.error, needsGas: !this.projector && this.balance < MIN_GAS }; }
+  status(): EngineStatus { return { pending: this.pending, error: this.error, needsGas: !this.projector && this.balance < LOW_GAS }; }
   onStatus(fn: () => void) { this.statusFns.add(fn); return () => { this.statusFns.delete(fn); }; }
   private emitStatus() { for (const f of this.statusFns) f(); }
 
@@ -192,7 +194,8 @@ export class ChainEngine implements Engine {
 
   /** Gönder, onayı bekle, bizim olayımızı hemen uygula */
   private async send(functionName: "paint" | "spawn" | "claimTrophy", args: unknown[], gas: bigint) {
-    if (this.balance < MIN_GAS) { void this.checkGas(); throw new Error("Gas bekleniyor ⛽"); }
+    if (this.balance < MIN_GAS) void this.checkGas(); // arkada doldur, bu hamleyi bekletme
+    if (this.balance < gas * MAX_FEE) throw new Error("Gas bekleniyor ⛽");
     this.pending++; this.emitStatus();
     try {
       const hash = await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName, args: args as never, gas, chain: this.chain, account: this.account });

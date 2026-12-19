@@ -9,7 +9,7 @@ Kayseri'nin 16 ilçesi 128×128 piksellik bir haritada. Dört takım (🥩 Past�
 ## Canlı
 
 - Oyun: https://kayseri-pixel-war.vercel.app (projeksiyon: `/#/screen`)
-- Kontrat (Monad testnet, chain 10143): [`0x4c285fd7b1305b3ce010f1e9eccfe2b9de9dd192`](https://testnet.monadexplorer.com/address/0x4c285fd7b1305b3ce010f1e9eccfe2b9de9dd192)
+- Kontrat (Monad testnet, chain 10143): [`0xb747bf717d381b2fd59540d231f7539c87b6a601`](https://testnet.monadexplorer.com/address/0xb747bf717d381b2fd59540d231f7539c87b6a601)
 
 ## 🤖 Ajan savaşı
 
