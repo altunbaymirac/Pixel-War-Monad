@@ -74,33 +74,57 @@ export class ChainEngine implements Engine {
     }
   }
 
-  /** Tur, harita, benim durumum: hepsi tek seferde */
+  /**
+   * Açılış: tur, harita ve benim durumum tek toplu istekte (viem batch) gelir, ekran hemen açılır.
+   * Geçmiş (doğma işaretleri, adlar), ajanlar ve kupa kontrolü arkada paralel yüklenir.
+   */
   private async loadAll() {
-    const head = await this.pub.getBlockNumber();
-    const [round, end, snap] = await Promise.all([
-      this.read<number>("round"), this.read<bigint>("roundEnd"), this.read<`0x${string}`>("snapshot", []),
+    const mine = !this.projector;
+    const [head, round, end, snap, p, inkOf, myName] = await Promise.all([
+      this.pub.getBlockNumber({ cacheTime: 0 }),
+      this.read<number>("round"),
+      this.read<bigint>("roundEnd"),
+      this.read<`0x${string}`>("snapshot", []),
+      mine ? this.read<readonly [number, number, number, number, bigint]>("players", [this.address]) : null,
+      mine ? this.read<readonly [bigint, bigint, bigint]>("inkOf", [this.address]) : null,
+      mine ? this.read<string>("nameOf", [this.address]) : null,
     ]);
     this.store.reset(Number(round), end ? Number(end) * 1000 : 0);
     const bytes = Uint8Array.from(snap.slice(2).match(/../g)!.map((h) => parseInt(h, 16)));
     this.store.load(bytes, Number(head) * 1e5 + 99_999);
     this.store.block = Number(head);
-    // son ~800 bloktaki doğmalar ve adlar (işaretler ve isimler için)
-    const back = head > 800n ? head - 800n : 0n;
-    await this.scan(back, head, true);
     this.from = head + 1n;
-    if (!this.projector) await this.loadMe(Number(round));
+    if (p) this.applyMe(Number(round), p);
+    if (inkOf) this.store.myInk = { ink: Number(inkOf[0]), at: Date.now() };
+    if (myName && !this.name) { this.name = myName; localStorage.setItem("pw-name", myName); }
     if (this.name) this.store.setName(this.address, this.name);
-    // biten tur ilan edildiyse göster; kupam bekliyorsa bas
-    if (end && Date.now() / 1000 > Number(end)) {
-      const w = await this.read<number>("winnerOf", [round]);
-      if (w) this.store.final = { round: Number(round), team: w - 1, cells: 0 };
-    }
-    void this.maybeClaim();
-    await this.loadAgents().catch(() => {});
+    this.store.emit();
+
+    void this.history(head);
+    void this.loadAgents().catch(() => {});
+    void (async () => {
+      // biten tur ilan edildiyse göster; kupam bekliyorsa bas
+      if (end && Date.now() / 1000 > Number(end)) {
+        const w = await this.read<number>("winnerOf", [round]);
+        if (w) { this.store.final = { round: Number(round), team: w - 1, cells: 0 }; this.store.emit(); }
+      }
+      await this.maybeClaim();
+    })().catch(() => {});
   }
 
-  private async loadMe(round: number) {
-    const p = await this.read<readonly [number, number, number, number, bigint]>("players", [this.address]);
+  /** son ~800 bloktaki doğmalar ve adlar: parçalar paralel (tek toplu istek) */
+  private async history(head: bigint) {
+    const back = head > 800n ? head - 800n : 0n;
+    const parts: Promise<void>[] = [];
+    for (let a = back; a <= head; a += MAX_RANGE) {
+      const b = a + MAX_RANGE - 1n < head ? a + MAX_RANGE - 1n : head;
+      parts.push(this.pub.getLogs({ address: CHAIN.address!, fromBlock: a, toBlock: b }).then((logs) => { this.applyLogs(logs, null, true); }).catch(() => {}));
+    }
+    await Promise.all(parts);
+    this.store.emit();
+  }
+
+  private applyMe(round: number, p: readonly [number, number, number, number, bigint]) {
     const [pr, team1, spawn1] = p;
     if (pr === round && team1 > 0) {
       this.store.lockedTeam = team1 - 1;
@@ -108,9 +132,6 @@ export class ChainEngine implements Engine {
       localStorage.setItem(`pw-team-${CHAIN.address}`, String(this.team));
       if (spawn1 > 0 && !this.store.spawnOf(this.address)) this.store.addSpawn({ player: this.address, team: team1 - 1, center: spawn1 - 1 });
     }
-    await this.syncInk();
-    const n = await this.read<string>("nameOf", [this.address]);
-    if (n && !this.name) { this.name = n; localStorage.setItem("pw-name", n); }
   }
 
   private async syncInk() {
