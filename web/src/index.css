@@ -217,3 +217,17 @@ a { color: var(--monad2); }
 .w-trophy { margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--c) 18%, transparent); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); font-weight: 700; font-size: 15px; color: #fff; text-decoration: none; display: inline-block; }
 .w-trophy.dim { opacity: .75; font-weight: 500; }
 .w-trophy.done { animation: rowflash 1.2s ease-out 2; }
+
+/* ajan savaşı */
+.agent-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.agent-row { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--c) 12%, transparent); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); }
+.agent-row i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); box-shadow: 0 0 10px var(--c); }
+.agent-row .ar-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-row .ar-cells { font-family: var(--mono, monospace); color: var(--c); font-weight: 700; }
+.agent-list.compact .agent-row { padding: 5px 10px; font-size: 14px; }
+.agents-page pre.code { background: #0b0818; border: 1px solid #2c2450; border-radius: 12px; padding: 14px; overflow-x: auto; font-size: 12px; line-height: 1.5; color: #d8d0ff; white-space: pre; }
+.agent-form { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+.agent-form input { padding: 12px 14px; border-radius: 10px; border: 1px solid #3a3166; background: #120d24; color: #fff; font-size: 15px; }
+.agent-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.agent-teams button { padding: 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); background: transparent; color: #fff; font-weight: 700; }
+.agent-teams button.on { background: color-mix(in srgb, var(--c) 30%, transparent); border-color: var(--c); }

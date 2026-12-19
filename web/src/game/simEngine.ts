@@ -121,6 +121,9 @@ export class SimEngine implements Engine {
     this.store.addPing({ id: `${Date.now()}-${cell}`, player: this.address, team: this.team, cell, kind, at: Date.now() });
   }
 
+  async deployAgent() { throw new Error("Ajanlar sadece Monad modunda çalışır"); }
+  async tickAgents() {}
+
   async finalize(winner: number) {
     if (this.store.final) return;
     this.store.final = { round: this.store.round.id, team: winner, cells: this.store.scores()[winner].cells };

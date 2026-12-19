@@ -18,6 +18,7 @@ export interface PaintEvent {
 export interface FeedItem { id: number; player: string; team: number; cells: number; captures: number; at: number }
 export interface Spawn { player: string; team: number; center: number }
 export interface Ping { id: string; player: string; team: number; cell: number; kind: number; at: number }
+export interface AgentInfo { id: number; address: string; name: string; team: number; strategy: string; owner: string }
 export interface TeamScore { team: number; cells: number; districts: number[]; landmarks: number[]; bonus: number; score: number }
 
 const DISTRICT_BONUS = 40;
@@ -40,6 +41,10 @@ export class GameStore {
   final: { round: number; team: number; cells: number } | null = null;
   /** benim kupa NFT'm */
   trophy: { round: number; id?: number; state: "minting" | "done" | "error" } | null = null;
+  /** zincirdeki ajanlar (strateji kontratları) */
+  agents: AgentInfo[] = [];
+  /** bu turda oyuncu/ajan başına alınan hücre */
+  painted = new Map<string, number>();
   /** bu turda kilitlendiğim takım */
   lockedTeam: number | null = null;
   /** benim askerim: son bilinen değer ve zamanı */
@@ -56,6 +61,7 @@ export class GameStore {
   subscribe(fn: () => void) { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; }
   emit() { this.version++; for (const fn of this.listeners) fn(); }
 
+  agentOf(addr: string) { const a = addr.toLowerCase(); return this.agents.find((x) => x.address.toLowerCase() === a); }
   nameOf(addr: string) { return this.names.get(addr.toLowerCase()) ?? `${addr.slice(0, 6)}…${addr.slice(-4)}`; }
   setName(addr: string, name: string) { this.names.set(addr.toLowerCase(), name); this.emit(); }
   spawnOf(addr: string) { return this.spawns.get(addr.toLowerCase()); }
@@ -106,6 +112,7 @@ export class GameStore {
     this.stats.tx++;
     this.stats.cells += n;
     this.stats.players.add(ev.player.toLowerCase());
+    this.painted.set(ev.player.toLowerCase(), (this.painted.get(ev.player.toLowerCase()) ?? 0) + n);
     this.txTimes.push(Date.now());
     this.feed.unshift({ id: ++this.feedId, player: ev.player, team: ev.team, cells: n, captures: caps, at: Date.now() });
     if (this.feed.length > 40) this.feed.length = 40;
@@ -139,6 +146,7 @@ export class GameStore {
     this.paidEvents.clear();
     this.lockedTeam = null;
     this.final = null;
+    this.painted.clear();
     this.myInk = { ink: INK_BASE, at: Date.now() };
     this.stats = { tx: 0, cells: 0, players: new Set(), myCells: 0, myCaptures: 0 };
     this.emit();

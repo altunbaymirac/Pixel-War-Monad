@@ -91,3 +91,25 @@ export async function finalizeRound(body: unknown, env: ServerEnv): Promise<Repl
   await pub.waitForTransactionReceipt({ hash });
   return { status: 200, body: { ok: true, hash } };
 }
+
+let lastTick = 0;
+/** Ajanları bir adım yürütür. Projeksiyon tur boyunca birkaç saniyede bir çağırır; sadece süreli turda çalışır. */
+export async function tickAgents(body: unknown, env: ServerEnv): Promise<Reply> {
+  const { token } = (body ?? {}) as { token?: string };
+  if (env.ADMIN_TOKEN && token !== env.ADMIN_TOKEN) return { status: 401, body: { error: "Yanlış yönetici parolası" } };
+  const key = env.HOST_PRIVATE_KEY || env.SPONSOR_PRIVATE_KEY;
+  if (!key || !env.VITE_PIXELWAR_ADDRESS) return { status: 503, body: { error: "Host anahtarı ya da kontrat adresi yok" } };
+  if (Date.now() - lastTick < 2500) return { status: 200, body: { ok: true, skipped: "erken" } };
+  lastTick = Date.now();
+  const { pub, wallet, account, chain } = clients(env, key);
+  const address = env.VITE_PIXELWAR_ADDRESS as Hex;
+  const read = <T>(functionName: string) => pub.readContract({ address, abi: PIXELWAR_ABI, functionName: functionName as never }) as Promise<T>;
+  const [end, count] = await Promise.all([read<bigint>("roundEnd"), read<bigint>("agentCount")]);
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  if (!count) return { status: 200, body: { ok: true, skipped: "ajan yok" } };
+  if (!end || now >= end - 1n) return { status: 200, body: { ok: true, skipped: "süreli tur yok" } };
+  // Monad gas limitini ücretlendirir: tahmin + %30 pay (stratejiler rastgelelikle biraz farklı yol seçebilir)
+  const est = await pub.estimateContractGas({ address, abi: PIXELWAR_ABI, functionName: "stepAgents", account });
+  const hash = await serial(() => wallet.writeContract({ address, abi: PIXELWAR_ABI, functionName: "stepAgents", account, chain, gas: (est * 13n) / 10n }));
+  return { status: 200, body: { ok: true, hash } };
+}

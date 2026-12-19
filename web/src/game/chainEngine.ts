@@ -96,6 +96,7 @@ export class ChainEngine implements Engine {
       if (w) this.store.final = { round: Number(round), team: w - 1, cells: 0 };
     }
     void this.maybeClaim();
+    await this.loadAgents().catch(() => {});
   }
 
   private async loadMe(round: number) {
@@ -219,6 +220,32 @@ export class ChainEngine implements Engine {
     await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName: "ping", args: [cell, kind], gas: 70_000n, chain: this.chain, account: this.account }).catch(() => {});
   }
 
+  async deployAgent(strategy: string, team: number, name: string) {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(strategy)) throw new Error("Geçersiz kontrat adresi");
+    if (this.balance < MIN_GAS) { void this.checkGas(); throw new Error("Gas bekleniyor ⛽ (önce bir takıma katıl)"); }
+    const hash = await this.wallet.writeContract({ address: CHAIN.address!, abi: PIXELWAR_ABI, functionName: "deployAgent", args: [strategy as `0x${string}`, team, name.slice(0, 24)], gas: 260_000n, chain: this.chain, account: this.account });
+    const rc = await this.pub.waitForTransactionReceipt({ hash, pollingInterval: 200 });
+    if (rc.status !== "success") throw new Error("Ajan kaydedilemedi (strateji kontratı mı? en çok 12 ajan)");
+    this.applyLogs(rc.logs, rc.blockNumber);
+    this.store.emit();
+  }
+
+  async tickAgents(token?: string) {
+    await fetch("/api/tick", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
+  }
+
+  private async loadAgents() {
+    const n = Number(await this.read<bigint>("agentCount"));
+    const list = await Promise.all(Array.from({ length: n }, async (_, id) => {
+      const [strategy, team, , , , owner] = await this.read<readonly [string, number, number, number, boolean, string]>("agents", [BigInt(id)]);
+      const address = await this.read<string>("agentAddress", [BigInt(id)]);
+      const name = await this.read<string>("nameOf", [address]);
+      this.store.names.set(address.toLowerCase(), name);
+      return { id, address, name, team: Number(team), strategy, owner };
+    }));
+    this.store.agents = list;
+  }
+
   async finalize(winner: number, token?: string) {
     const r = await fetch("/api/finalize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ round: this.store.round.id, winner, token }) });
     if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `İlan edilemedi (${r.status})`);
@@ -282,6 +309,12 @@ export class ChainEngine implements Engine {
         }
         case "Spawned":
           if (Number(args.round) === this.store.round.id) this.store.addSpawn({ player: args.player as string, team: Number(args.team), center: Number(args.center) });
+          break;
+        case "AgentDeployed":
+          if (!this.store.agents.some((a) => a.id === Number(args.id))) {
+            this.store.agents = [...this.store.agents, { id: Number(args.id), address: "", name: args.name as string, team: Number(args.team), strategy: args.strategy as string, owner: args.owner as string }];
+            void this.loadAgents().catch(() => {});
+          }
           break;
         case "RoundFinalized":
           this.store.final = { round: Number(args.round), team: Number(args.team), cells: Number(args.cells) };

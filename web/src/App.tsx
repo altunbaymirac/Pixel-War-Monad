@@ -5,6 +5,7 @@ import { EngineCtx, useHash } from "./ui/hooks";
 import { HowTo, Landing } from "./ui/Landing";
 import { Play } from "./ui/Play";
 import { Screen } from "./ui/Screen";
+import { Agents } from "./ui/Agents";
 import { Logo } from "./ui/parts";
 
 // StrictMode iki kez çağırsa da tek motor
@@ -27,7 +28,7 @@ export default function App() {
   }
   return (
     <EngineCtx.Provider value={engine}>
-      {route.startsWith("/play") ? <Play /> : route.startsWith("/screen") ? <Screen /> : route.startsWith("/how") ? <HowTo /> : <Landing />}
+      {route.startsWith("/play") ? <Play /> : route.startsWith("/screen") ? <Screen /> : route.startsWith("/how") ? <HowTo /> : route.startsWith("/agents") ? <Agents /> : <Landing />}
     </EngineCtx.Provider>
   );
 }

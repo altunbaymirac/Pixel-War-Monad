@@ -68,6 +68,7 @@ export function Landing() {
         {err && <div className="error">{err}</div>}
         <nav className="links">
           <a href="#/how">❓ Nasıl oynanır</a>
+          <a href="#/agents">🤖 Ajan savaşı</a>
           <a href="#/screen">📺 Projeksiyon</a>
         </nav>
       </div>

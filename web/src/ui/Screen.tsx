@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { MapView } from "./MapView";
 import { EventBox, Feed, JoinQR, Leaderboard, Logo, NetBadge, Stats, Timer, Winner } from "./parts";
+import { AgentList } from "./Agents";
 import { useEngine, useNow, useStore } from "./hooks";
 import { setSound, sfx, soundOn, unlockAudio } from "./sound";
 
 /** Salondaki büyük ekran: harita, skor, canlı işlemler, QR */
 export function Screen() {
   const store = useStore();
+  const engine = useEngine();
   const now = useNow(500);
   const [closed, setClosed] = useState(0);
   const [panel, setPanel] = useState(false);
@@ -23,8 +25,19 @@ export function Screen() {
     if (end && now >= end && now - end < 600) sfx.fanfare();
   }, [now, store.round.endsAt]);
 
+  // süreli tur boyunca ajanları birkaç saniyede bir yürüt (yönetici parolası bu sekmede girildiyse)
+  useEffect(() => {
+    if (!store.agents.length) return;
+    const id = window.setInterval(() => {
+      const end = store.round.endsAt;
+      const token = sessionStorage.getItem("pw-admin") ?? "";
+      if (!end || Date.now() > end || (engine.kind === "chain" && !token)) return;
+      void engine.tickAgents(token).catch(() => {});
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [store, engine, store.agents.length]);
+
   // tur bitince kazananı zincire yaz (yönetici parolası bu sekmede girildiyse): kupalar dağıtılır
-  const engine = useEngine();
   const finalized = useRef(0);
   useEffect(() => {
     const end = store.round.endsAt;
@@ -56,6 +69,7 @@ export function Screen() {
       </main>
       <aside className="side">
         <Stats />
+        {store.agents.length > 0 && <><h3>🤖 AJAN SAVAŞI</h3><AgentList compact /></>}
         <h3>CANLI İŞLEMLER</h3>
         <Feed limit={14} />
         <JoinQR />
